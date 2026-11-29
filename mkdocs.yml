@@ -10,21 +10,19 @@ copyright: Chaskidoo · LGPL-3.0 · basado en Rocketdoo de HDMSoft
 theme:
   name: material
   language: es
-  logo: assets/chaskidoo-mark-dark-bg.svg
+  logo: assets/chaskidoo-icon.svg
   favicon: assets/chaskidoo-favicon.svg
   font:
-    text: Inter
-    code: JetBrains Mono
+    text: Montserrat Alternates
+    code: Montserrat Alternates
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
+    - scheme: default
       primary: custom
       accent: custom
       toggle:
         icon: material/weather-night
         name: Cambiar a modo oscuro
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
+    - scheme: slate
       primary: custom
       accent: custom
       toggle:
