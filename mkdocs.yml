@@ -40,7 +40,7 @@ theme:
     - content.tabs.link
 
 extra_css:
-  - stylesheets/chaskidoo.css
+  - stylesheets/chaskidoo-20261128.css
 
 markdown_extensions:
   - admonition
