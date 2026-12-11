@@ -1,0 +1,27 @@
+# Despliegue de PostgreSQL
+
+## ADDED Requirements
+
+### Requirement: PostgreSQL instalado en el VPS Ubuntu
+
+La documentación MUST explicar cómo configurar y desplegar `db_mode: vps` con Chaskidoo y MUST proporcionar el proceso
+manual equivalente para Ubuntu mediante los paquetes de la distribución o el repositorio oficial PGDG.
+
+#### Scenario: COMP-006 Preparar PostgreSQL en el VPS
+
+- **WHEN** una persona decide ejecutar PostgreSQL directamente en el VPS Ubuntu
+- **THEN** la guía muestra la configuración de `instance.yaml` y los comandos de despliegue
+- **AND** describe instalación, servicio, rol, escucha, autenticación, firewall y verificación
+- **AND** restringe el acceso a localhost y a las redes privadas de Docker
+
+### Requirement: Conexión desde Odoo en Docker
+
+La documentación MUST describir la configuración de Compose que conecta Odoo con PostgreSQL en el host y SHALL aclarar
+si el Dockerfile necesita cambios.
+
+#### Scenario: COMP-007 Conectar el contenedor con PostgreSQL del host
+
+- **WHEN** Odoo corre en Docker y PostgreSQL corre en el mismo VPS
+- **THEN** la guía utiliza `host.docker.internal:host-gateway`
+- **AND** documenta el secreto `pgpass` sin incluir credenciales reales
+- **AND** indica que la imagen oficial de Odoo no requiere cambios en el Dockerfile
