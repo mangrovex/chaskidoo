@@ -52,16 +52,17 @@ odoo-addons/
 addons_path = /usr/lib/python3/dist-packages/odoo/extra-addons,/usr/lib/python3/dist-packages/odoo/external_addons/odoo-addons
 ```
 
-Comprueba también que el `Dockerfile` local tenga activas —sin `#` al inicio— estas instrucciones:
+`chk gitman init` activa automáticamente estas instrucciones en el `Dockerfile` local, incluso si el proyecto se creó
+con `chk init --profile`:
 
 ```dockerfile
 COPY ./gitman.yaml /usr/lib/python3/dist-packages/odoo/
 RUN gitman install -r /usr/lib/python3/dist-packages/odoo/
 ```
 
-Un proyecto creado con el asistente interactivo y la opción de repositorios de terceros ya las activa. En un proyecto
-creado mediante `chk init --profile`, `chk gitman init` genera la configuración, pero esas dos instrucciones pueden
-seguir comentadas; actívalas antes de reconstruir.
+La operación es idempotente: si ya están activas no las duplica ni reescribe el archivo. Si el Dockerfile fue sustituido
+por uno personalizado y no contiene las instrucciones administradas por Chaskidoo, el comando conserva el archivo y
+muestra una advertencia para que configures manualmente `COPY gitman.yaml` y `RUN gitman install`.
 
 Después descarga los repositorios reconstruyendo la imagen:
 

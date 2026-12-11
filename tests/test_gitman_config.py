@@ -7,7 +7,11 @@ it edits may be a value spread over several indented lines (#267).
 
 import configparser
 
+from click.testing import CliRunner
+
 from rocketdoo.core.gitman_config import (
+    GITMAN_DOCKERFILE_INSTRUCTIONS,
+    enable_gitman_in_dockerfile,
     gitman_has_scripts,
     gitman_module_paths,
     gitman_repos,
@@ -155,3 +159,58 @@ def test_scripts_and_ssh_hosts_are_read_from_the_sources(tmp_path):
     assert gitman_has_scripts(path) is True
     assert gitman_ssh_hosts(path) == ["gitlab.com", "git.corp.io"]
     assert gitman_has_scripts(_gitman(tmp_path, "sources:\n  - repo: https://h/a.git\n")) is False
+
+
+def test_enables_only_the_managed_gitman_instructions_and_is_idempotent(tmp_path):
+    """COMP-012/013: profile Dockerfiles are enabled once without collateral edits."""
+    dockerfile = tmp_path / "Dockerfile"
+    original = (
+        "FROM odoo:19.0\r\n"
+        "# leave this comment alone\r\n"
+        f"#{GITMAN_DOCKERFILE_INSTRUCTIONS[0]}\r\n"
+        f"#{GITMAN_DOCKERFILE_INSTRUCTIONS[1]}\r\n"
+    )
+    dockerfile.write_bytes(original.encode())
+
+    assert enable_gitman_in_dockerfile(dockerfile) == "updated"
+    enabled = dockerfile.read_bytes()
+    assert enabled == original.replace(f"#{GITMAN_DOCKERFILE_INSTRUCTIONS[0]}", GITMAN_DOCKERFILE_INSTRUCTIONS[0]).replace(
+        f"#{GITMAN_DOCKERFILE_INSTRUCTIONS[1]}", GITMAN_DOCKERFILE_INSTRUCTIONS[1]
+    ).encode()
+    assert enable_gitman_in_dockerfile(dockerfile) == "ok"
+    assert dockerfile.read_bytes() == enabled
+
+
+def test_a_custom_dockerfile_is_not_partially_rewritten(tmp_path):
+    """COMP-014: an unrecognised Dockerfile is preserved byte for byte."""
+    dockerfile = tmp_path / "Dockerfile"
+    content = f"FROM custom\n#{GITMAN_DOCKERFILE_INSTRUCTIONS[0]}\nRUN echo mine\n"
+    dockerfile.write_text(content)
+
+    assert enable_gitman_in_dockerfile(dockerfile) == "missing"
+    assert dockerfile.read_text() == content
+
+
+def test_gitman_init_enables_a_profile_generated_dockerfile(tmp_path, monkeypatch):
+    """COMP-012: the real command repairs the limitation of `init --profile`."""
+    from rocketdoo.cli import main
+    from rocketdoo.init_project import init_from_profile
+    from rocketdoo.scaffold import scaffold_project
+
+    class Answer:
+        def ask(self):
+            return False
+
+    monkeypatch.chdir(tmp_path)
+    scaffold_project()
+    init_from_profile("odoo18-ce", project_name="demo")
+    before = (tmp_path / "Dockerfile").read_text()
+    assert all(f"#{line}" in before for line in GITMAN_DOCKERFILE_INSTRUCTIONS)
+    monkeypatch.setattr("rocketdoo.cli.questionary.confirm", lambda *args, **kwargs: Answer())
+
+    result = CliRunner().invoke(main, ["gitman", "init"])
+
+    assert result.exit_code == 0, result.output
+    after = (tmp_path / "Dockerfile").read_text()
+    assert all(line in after and f"#{line}" not in after for line in GITMAN_DOCKERFILE_INSTRUCTIONS)
+    assert "Dockerfile" in result.output and "updated" in result.output

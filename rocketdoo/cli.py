@@ -557,6 +557,7 @@ def gitman_init(force):
     """Create gitman.yaml for third-party Odoo repositories."""
     from rocketdoo.core.gitman_config import (
         detect_repo_type,
+        enable_gitman_in_dockerfile,
         extract_repo_name_from_url,
         generate_gitman_yaml,
         update_odoo_conf_with_gitman,
@@ -569,7 +570,20 @@ def gitman_init(force):
 
     gitman_path = Path.cwd() / "gitman.yaml"
 
+    def enable_dockerfile():
+        result = enable_gitman_in_dockerfile(Path.cwd() / "Dockerfile")
+        if result == "updated":
+            console.print("[green]✓[/green] [bold]Dockerfile[/bold] updated to install Gitman repositories")
+        elif result == "ok":
+            console.print("[green]✓[/green] [bold]Dockerfile[/bold] already has Gitman enabled")
+        else:
+            console.print(
+                "[yellow]⚠  Dockerfile has no Chaskidoo-managed Gitman instructions; "
+                "configure COPY gitman.yaml and RUN gitman install manually.[/yellow]"
+            )
+
     if gitman_path.exists() and not force:
+        enable_dockerfile()
         console.print("[yellow]⚠  gitman.yaml already exists.[/yellow]")
         console.print("[dim]Use --force to overwrite it, or edit it directly.[/dim]")
         return
@@ -635,6 +649,7 @@ def gitman_init(force):
     # Write gitman.yaml
     generate_gitman_yaml(sources=gitman_sources, output_path=gitman_path)
     console.print(f"\n[green]✓[/green] [bold]gitman.yaml[/bold] created ({len(gitman_sources)} repo(s))")
+    enable_dockerfile()
 
     # Update odoo.conf if it exists and there are sources
     odoo_conf_path = Path.cwd() / "config" / "odoo.conf"
@@ -646,7 +661,7 @@ def gitman_init(force):
 
     if gitman_sources:
         console.print("\n[dim]Next step: rebuild the Docker image so gitman installs the repos:[/dim]")
-        console.print("  [bold cyan]rkd build --rebuild[/bold cyan]")
+        console.print("  [bold cyan]chk build --rebuild[/bold cyan]")
 
 
 # ============================================================

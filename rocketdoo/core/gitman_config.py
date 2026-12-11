@@ -6,6 +6,45 @@ import yaml
 
 from rocketdoo.core.odoo_conf import read_addons_path, write_addons_path
 
+GITMAN_DOCKERFILE_INSTRUCTIONS = (
+    "COPY ./gitman.yaml /usr/lib/python3/dist-packages/odoo/",
+    "RUN gitman install -r /usr/lib/python3/dist-packages/odoo/",
+)
+
+
+def enable_gitman_in_dockerfile(dockerfile_path):
+    """Enable the exact Gitman instructions emitted by Chaskidoo's local template.
+
+    Returns ``updated`` when commented instructions were activated, ``ok`` when
+    both were already active, or ``missing`` when the file is absent/custom.
+    A custom Dockerfile is never guessed at or partially rewritten.
+    """
+    path = Path(dockerfile_path)
+    try:
+        original = path.read_bytes()
+    except OSError:
+        return "missing"
+
+    lines = original.splitlines(keepends=True)
+    bodies = [line.rstrip(b"\r\n") for line in lines]
+    encoded = [instruction.encode() for instruction in GITMAN_DOCKERFILE_INSTRUCTIONS]
+    if any(active not in bodies and b"#" + active not in bodies for active in encoded):
+        return "missing"
+
+    changed = False
+    replacements = {b"#" + active: active for active in encoded}
+    for index, line in enumerate(lines):
+        body = line.rstrip(b"\r\n")
+        if body in replacements:
+            ending = line[len(body) :]
+            lines[index] = replacements[body] + ending
+            changed = True
+
+    if not changed:
+        return "ok"
+    path.write_bytes(b"".join(lines))
+    return "updated"
+
 
 def generate_gitman_yaml(sources=None, output_path=None):
     """
