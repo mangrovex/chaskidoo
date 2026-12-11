@@ -4,12 +4,12 @@ addons_path = {{ addons_path }}
 data_dir = /var/lib/odoo
 admin_passwd = {{ admin_passwd }}
 
-db_host = {{ db_host }}
-db_port = {{ db_port }}
+db_host = {{ db_host|default('db') }}
+db_port = {{ db_port|default(5432) }}
 db_user = {{ db_user }}
 db_password = {{ db_password }}
 db_name = {{ db_name }}
-db_sslmode = {{ db_sslmode }}
+db_sslmode = {{ db_sslmode|default('prefer') }}
 db_maxconn = {{ db_maxconn }}
 # Only this database is served: with an external server the role may see
 # others (shared cluster), and none of them belong to this instance.
@@ -24,9 +24,9 @@ gevent_port = 8072
 
 limit_memory_hard = {{ limit_memory_hard }}
 limit_memory_soft = {{ limit_memory_soft }}
-limit_request = 8192
-limit_time_cpu = 60
-limit_time_real = 120
+limit_request = {{ limit_request|default(8192) }}
+limit_time_cpu = {{ limit_time_cpu|default(60) }}
+limit_time_real = {{ limit_time_real|default(120) }}
 
 proxy_mode = True
 list_db = False

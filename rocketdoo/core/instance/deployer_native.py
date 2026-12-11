@@ -27,19 +27,20 @@ from rocketdoo.core.gitman_config import gitman_module_paths, gitman_ssh_hosts
 
 from . import preflight
 from .config_manager import (
-    CRON_THREADS,
     DEBIAN_PG_MAX_CONNECTIONS,
     LOG_LEVEL_BY_ENV,
-    MEMORY_BY_ENV,
     NATIVE_ADDONS_PATH,
-    WORKERS_BY_ENV,
+    REQUIREMENTS_FILE,
+    REQUIREMENTS_TARGET,
     db_maxconn,
+    resources_for,
 )
+from .db_import import endpoint
 from .db_seed import SEEDED_MARK, native_restore_script, native_state_script
 from .enterprise import branch, clone_script
 from .gitman_remote import GITMAN_DIR, install_script
 from .secrets_store import ADMIN_LOGIN_PASSWD, ADMIN_PASSWD, PG_PASS, load, random_password, save
-from .seeding import seed, seed_dir
+from .seeding import record_run, run_import, seed, seed_dir
 from .ssh_utils import build_rsync_cmd, build_ssh_cmd, ensure_dirs_command, resolve_auth
 
 console = Console()
@@ -90,14 +91,21 @@ class NativeInstanceDeployer:
         self.db_name = env_config.get("db_name") or self.db_user
         self.seed_database = env_config.get("seed_database", "")
         self.checks: list[dict] = []
+        self.step = ""
         self._warnings: list[dict] = []
 
     # ─── public API ──────────────────────────────────────────────────────────
 
     def deploy(self, dry_run: bool = False) -> bool:
         """Run full native deployment. Returns True on success."""
+        if dry_run:
+            return self._deploy(dry_run)
+        return record_run(self, "instance", "native", lambda: self._deploy(dry_run))
+
+    def _deploy(self, dry_run: bool) -> bool:
         console.print(f"\n[bold cyan]Native deploy {self.env.upper()} → {self.host}[/bold cyan]\n")
 
+        self.step = "pre-flight"
         if not self._preflight():
             return False
 
@@ -112,6 +120,7 @@ class NativeInstanceDeployer:
             return True
 
         for label, fn in self._steps():
+            self.step = label
             console.print(f"[dim]{label}...[/dim]")
             if not fn():
                 console.print(f"[red]✗ Failed: {label}[/red]")
@@ -150,6 +159,13 @@ class NativeInstanceDeployer:
             if self.cfg.get("use_gitman", False)
             else []
         )
+        # Independent of gitman: install_dependencies.sh only ever sees each
+        # source's own requirements, never the project's (#336).
+        requirements = (
+            [(f"Installing {REQUIREMENTS_FILE} from the project", self._install_requirements)]
+            if (self.project_path / REQUIREMENTS_FILE).is_file()
+            else []
+        )
         return [
             ("Installing system dependencies + PostgreSQL", self._install_system_deps),
             (f"Adding Odoo {self.odoo_version} nightly repository", self._add_odoo_repo),
@@ -159,6 +175,7 @@ class NativeInstanceDeployer:
             (f"Syncing extra-addons → {self.remote_addons}", self._sync_addons),
             *enterprise,
             *gitman,
+            *requirements,
             (
                 f"Seeding database {self.db_name} from the local {self.seed_database}"
                 if self.seed_database
@@ -175,6 +192,15 @@ class NativeInstanceDeployer:
         packages = "curl wget gnupg2 apt-transport-https postgresql postgresql-client"
         if self.cfg.get("use_gitman", False):
             packages += " git python3-venv python3-pip"
+        if (self.project_path / REQUIREMENTS_FILE).is_file():
+            # The Odoo nightly deb depends on neither pip nor a toolchain, and
+            # python3-pip only came in with gitman: without this the
+            # requirements step fails on every project that does not use
+            # third-party repos. python3-dev and build-essential because a
+            # dependency with no wheel (python-ldap, M2Crypto, any sdist) has
+            # nothing to compile with otherwise -- the two Dockerfiles install
+            # them, the VPS did not (#336).
+            packages += " python3-pip python3-dev build-essential"
         cmd = f"apt-get update -qq && apt-get install -y --no-install-recommends {packages}"
         return self._ssh(f'sudo bash -c "{cmd}"')
 
@@ -228,6 +254,62 @@ class NativeInstanceDeployer:
         console.print(f"[green]✔[/green] Generated database password, stored in {path}")
         return generated
 
+    def _install_requirements(self) -> bool:
+        """Install the project's requirements.txt into the interpreter Odoo runs.
+
+        The system Python here, same as the gitman `scripts:` do -- a virtualenv
+        would be invisible to the Odoo the Debian package starts.
+
+        No --break-system-packages: the flag arrived in pip 23 and odoo nightly
+        on an older base may predate it. Removing EXTERNALLY-MANAGED is a no-op
+        where it does not exist, which is the mechanism both Dockerfiles use.
+        --ignore-installed for the same reason as there: pip otherwise refuses
+        to uninstall what apt put in place.
+        """
+        # By stdin and not rsync: this is the only transfer of the native
+        # deployer whose destination lives under a root-owned directory that
+        # nothing else creates. rsync does not make the directory and does not
+        # use sudo, so with the wizard's default user (`ubuntu`) it fails with
+        # "change_dir failed" or "Permission denied". `_configure_odoo` already
+        # writes a root-owned file this way (#336).
+        written = self._ssh(
+            f"sudo mkdir -p {Path(REQUIREMENTS_TARGET).parent} && sudo tee {REQUIREMENTS_TARGET} > /dev/null",
+            input=(self.project_path / REQUIREMENTS_FILE).read_text(),
+        )
+        if not written:
+            console.print(f"[red]✗ Failed to write {REQUIREMENTS_TARGET}[/red]")
+            return False
+        if not self._ssh(
+            "{ sudo rm -f /usr/lib/python*/EXTERNALLY-MANAGED; "
+            f"sudo python3 -m pip install --ignore-installed -r {REQUIREMENTS_TARGET}; }}"
+        ):
+            return False
+        # Measured on a real build: a project declaring authlib gets cryptography
+        # bumped and apt's pyOpenSSL stops working, so Odoo does not import at
+        # all. Without this, the step reports success and `_verify_odoo_answers`
+        # fails thirty lines later with no idea why -- after the restart has
+        # already taken the running Odoo down with it (#336).
+        #
+        # `odoo.addons.base` and not `odoo`: from 19.0 the `odoo` package has no
+        # __init__.py (PEP 420 namespace package, startup moved to init.py), so
+        # `import odoo` runs no Odoo code and exits 0 on a broken interpreter --
+        # measured on odoo:19.0 and 20.0, which is the series the nightly deb
+        # installs too. `odoo.addons.base` is what load_server_wide_modules()
+        # imports, and it exits 1 on all six series.
+        #
+        # Under sudo, same as the install: sudo resets PATH to secure_path, so
+        # without it the check would run whatever python3 the SSH user's profile
+        # puts first -- a pyenv or an activated venv would report Odoo missing
+        # and block a perfectly healthy deploy with a hint about pyopenssl.
+        if not self._ssh('sudo python3 -c "import odoo.addons.base"'):
+            console.print(
+                "[red]✗ Odoo stopped importing after installing the requirements[/red]\n"
+                "  A dependency upgraded a package Odoo relies on. If the error above\n"
+                "  names OpenSSL/GEN_EMAIL, add `pyopenssl` to the project's requirements.txt."
+            )
+            return False
+        return True
+
     def _ensure_db_role(self) -> bool:
         """
         Create the role odoo.conf authenticates as, or realign its password.
@@ -259,9 +341,9 @@ class NativeInstanceDeployer:
     def _configure_odoo(self) -> bool:
         admin_passwd = self._resolve_admin_passwd()
         db_password = self._resolve_db_password()
-        workers = WORKERS_BY_ENV.get(self.env, WORKERS_BY_ENV["stage"])
+        tuning = resources_for(self.env, self.cfg)
+        workers = tuning["workers"]
         log_level = LOG_LEVEL_BY_ENV.get(self.env, "info")
-        mem = MEMORY_BY_ENV.get(self.env, MEMORY_BY_ENV["stage"])
         # Nothing stands in front of a native deploy today (Traefik for this
         # path is #211), and with proxy_mode on Odoo trusts the X-Forwarded-*
         # headers of whoever reaches it directly.
@@ -283,10 +365,16 @@ class NativeInstanceDeployer:
             f"log_level = {log_level}\n"
             "logfile = /var/log/odoo/odoo-server.log\n"
             f"workers = {workers}\n"
-            f"max_cron_threads = {CRON_THREADS}\n"
+            f"max_cron_threads = {tuning['max_cron_threads']}\n"
             "gevent_port = 8072\n"
-            f"limit_memory_hard = {mem['hard']}\n"
-            f"limit_memory_soft = {mem['soft']}\n"
+            f"limit_memory_hard = {tuning['limit_memory_hard']}\n"
+            f"limit_memory_soft = {tuning['limit_memory_soft']}\n"
+            # The native conf did not declare these at all, so it fell back to
+            # Odoo's defaults while the Docker template fixed its own: two
+            # answers to one question (#332).
+            f"limit_time_cpu = {tuning['limit_time_cpu']}\n"
+            f"limit_time_real = {tuning['limit_time_real']}\n"
+            f"limit_request = {tuning['limit_request']}\n"
             f"proxy_mode = {proxy_mode}\n"
             "list_db = False\n"
         )
@@ -523,6 +611,7 @@ class NativeInstanceDeployer:
                 db_name=self.db_name,
                 db_user=self.db_user,
                 domain=self.cfg.get("domain", ""),
+                odoo_version=self.odoo_version,
                 has_filestore=has_filestore,
             ),
             run=lambda script, timeout: self._ssh_capture("bash -s", input=script, timeout=timeout),
@@ -533,6 +622,45 @@ class NativeInstanceDeployer:
         )
         self.checks += warnings
         self._warnings += warnings
+        return ok
+
+    def import_database(
+        self,
+        *,
+        source_env: str = "",
+        source_cfg: dict | None = None,
+        file: Path | None = None,
+        dry_run: bool = False,
+    ) -> bool:
+        """Replace this environment's database with another environment's or a file's."""
+        if dry_run:
+            return self._import(source_env, source_cfg, file, dry_run)
+        return record_run(
+            self,
+            "import-db",
+            "native",
+            lambda: self._import(source_env, source_cfg, file, dry_run),
+            source=source_env or (file.name if file else ""),
+        )
+
+    def _import(self, source_env: str, source_cfg: dict | None, file: Path | None, dry_run: bool) -> bool:
+        console.print(f"\n[bold cyan]Importing a database into {self.env.upper()} on {self.host}[/bold cyan]\n")
+        ok, self.checks = run_import(
+            env=self.env,
+            dest=endpoint(self.env, self.cfg),
+            source=endpoint(source_env, source_cfg) if source_env else None,
+            file=file,
+            dry_run=dry_run,
+            auth=self.auth,
+            vps=self.cfg["vps"],
+            domain=self.cfg.get("domain", ""),
+            restore_script=native_restore_script,
+            run=lambda script, timeout: self._ssh_capture("bash -s", input=script, timeout=timeout),
+            ssh=self._ssh,
+            rsync=self._rsync,
+            verify=self._verify_odoo_answers,
+            console=console,
+        )
         return ok
 
     def _rsync(self, local: str, remote: str, extra_opts: list[str] | None = None) -> bool:

@@ -3,10 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chaskidoo GUI</title>
-<link rel="icon" href="/static/brand/chaskidoo-favicon.svg" type="image/svg+xml">
-<link rel="alternate icon" href="/static/brand/favicon.ico">
-<link rel="apple-touch-icon" href="/static/brand/chaskidoo-180.png">
+<title>Rocketdoo GUI — v3</title>
 <script src="/static/vue.global.prod.js"></script>
 <style>
 :root {
@@ -288,7 +285,7 @@ const L = {
     branch: `Rama`,
     branchRev: `Rama / Rev`,
     build: `Construir`,
-    buildingEllipsis: `Compilando…`,
+    buildHint: `Sólo construye la imagen; los contenedores en marcha siguen con la anterior`,
     cancel: `Cancelar`,
     change: `Cambiar`,
     checkPortAvailability: `Verificar disponibilidad del puerto`,
@@ -387,7 +384,7 @@ const L = {
     helpInstancesDesc: `Despliega una instancia completa de Odoo (Dockerfile + docker-compose + odoo.conf) a un VPS remoto vía SSH. Admite entornos <b style="color:var(--tx);">stage</b> y <b style="color:var(--tx);">prod</b>, despliegue con Docker o nativo, y un modo de simulación (dry-run) para previsualizar qué se enviará antes de transferir archivos.`,
     helpModulesDesc: `Escanea el directorio <code style="color:var(--lk);font-size:11px;">addons/</code> y lista todos los módulos de Odoo con su versión y dependencias. La sección <b style="color:var(--tx);">Repositorios externos</b> muestra y edita <code style="color:var(--lk);font-size:11px;">gitman.yaml</code> — agrega, edita o elimina repos y luego dispara una reconstrucción de Docker para traer los cambios al contenedor.`,
     helpPackDesc: `Crea un ZIP portable de todo el entorno — código fuente, volcado de la base de datos y filestore — para compartir con un compañero. Quien lo recibe extrae el ZIP y ejecuta <b style="color:var(--tx);">Desempaquetar</b> para restaurarlo con un solo comando. Las claves SSH nunca se incluyen en el archivo.`,
-    helpProjectsDesc: `Recorre el sistema de archivos para abrir proyectos Chaskidoo existentes. Cambiar de proyecto reinicia el servidor de la GUI en el nuevo directorio para que todas las pantallas reflejen el contexto seleccionado.`,
+    helpProjectsDesc: `Recorre el sistema de archivos para abrir proyectos Rocketdoo existentes. Cambiar de proyecto reinicia el servidor de la GUI en el nuevo directorio para que todas las pantallas reflejen el contexto seleccionado.`,
     helpServicesDesc: `<b style="color:var(--tx);">Mailpit</b> — activa o desactiva un servidor SMTP de pruebas. Odoo le envía los correos en vez de a un servidor real; abre su interfaz web, en el puerto que muestra la tarjeta, para inspeccionarlos. <b style="color:var(--tx);">Traefik</b> — configura un proxy inverso con HTTPS local o de producción, y obtén instrucciones para actualizar tu archivo hosts.`,
     helpSetupDesc: `<b style="color:var(--tx);">Scaffold</b> copia los archivos base de la plantilla (Dockerfile, docker-compose, odoo.conf…) al directorio actual. El <b style="color:var(--tx);">asistente de inicialización</b> te guía para elegir la versión de Odoo, la edición, los puertos, las claves SSH y los repos de terceros, y luego genera todas las plantillas.`,
     helpSubtitle: `Referencia de todas las funciones de la GUI con sus equivalentes de línea de comandos`,
@@ -437,7 +434,7 @@ const L = {
     navSetup: `Configuración`,
     newProjectNamePlaceholder: `my-odoo-project — nombre del directorio, sin espacios`,
     noContainers: `Sin contenedores`,
-    noContainersFoundDesc: `Asegúrate de estar en un directorio de proyecto Chaskidoo y ejecuta <code style="color:var(--lk);">rkd up</code>`,
+    noContainersFoundDesc: `Asegúrate de estar en un directorio de proyecto Rocketdoo y ejecuta <code style="color:var(--lk);">rkd up</code>`,
     noContainersFoundTitle: `No se encontraron contenedores`,
     noContainersRunning: `No hay contenedores en ejecución`,
     noDatabasesFound: `No se encontraron bases de datos`,
@@ -447,10 +444,10 @@ const L = {
     noInstancesConfigured: `No hay instancias configuradas`,
     noMatches: `Sin coincidencias`,
     noModulesFound: `No se encontraron módulos`,
-    noProjectFoundDesc: `Inicializa un proyecto Chaskidoo para empezar`,
+    noProjectFoundDesc: `Inicializa un proyecto Rocketdoo para empezar`,
     noProjectFoundTitle: `No se encontró ningún proyecto en este directorio`,
     noProjectsFound: `No se encontraron proyectos`,
-    noProjectsFoundDesc: `Un proyecto Chaskidoo debe tener tanto <code style="color:var(--lk);">Dockerfile</code> como <code style="color:var(--lk);">docker-compose.yaml</code>`,
+    noProjectsFoundDesc: `Un proyecto Rocketdoo debe tener tanto <code style="color:var(--lk);">Dockerfile</code> como <code style="color:var(--lk);">docker-compose.yaml</code>`,
     noSshKeysFoundHint: `No se encontraron claves SSH en ~/.ssh/ — genera una con <code style="color:var(--lk);">ssh-keygen -t ed25519</code>`,
     noneOption: `— ninguna —`,
     notConfigured: `Sin configurar`,
@@ -469,7 +466,7 @@ const L = {
     packButton: `Empaquetar (rkd pack)`,
     packEnvironment: `Empaquetar entorno`,
     packEnvironmentDesc: `Crea un ZIP con el proyecto completo (código + backup de la base de datos + filestore) para compartir con otro desarrollador.`,
-    packSubtitle: `Empaqueta y comparte entornos Chaskidoo completos`,
+    packSubtitle: `Empaqueta y comparte entornos Rocketdoo completos`,
     packTitle: `Empaquetar / Desempaquetar`,
     packingEllipsis: `Empaquetando…`,
     path: `Ruta`,
@@ -483,7 +480,7 @@ const L = {
     projectNameLabel: `Nombre del proyecto *`,
     projectNamePlaceholder: `my-odoo-project — se usa como prefijo del nombre del contenedor`,
     projectsFoundCount: `{count} proyecto(s) encontrado(s)`,
-    projectsSubtitle: `Descubre, navega y crea proyectos Chaskidoo en este host`,
+    projectsSubtitle: `Descubre, navega y crea proyectos Rocketdoo en este host`,
     projectsTitle: `Proyectos`,
     qsDeployDesc: `Envía módulos a un destino VPS cuando esté listo para producción.`,
     qsDeployTitle: `Desplegar`,
@@ -501,6 +498,8 @@ const L = {
     quickStart: `Inicio rápido`,
     rebuild: `Reconstruir`,
     rebuildDockerHint: `Reconstruye la imagen Docker tras cambios en gitman`,
+    rebuildBlockedByUpdate: `Hay una actualización de módulo en curso; reconstruir recrearía el contenedor`,
+    rebuildHint: `Construye la imagen y recrea los contenedores con ella`,
     recommendedBySender: `recomendado por quien lo envió`,
     refresh: `Recargar`,
     repositoryConfiguration: `Configuración del repositorio`,
@@ -536,7 +535,7 @@ const L = {
     pasteTokenPlaceholder: `Pegá el token acá`,
     sessionTokenRequired: `Se requiere un token de sesión`,
     sessionTokenRequiredDesc: `Esta página no tiene un token de sesión válido. Abre la URL que imprime <code>rkd gui</code> en la terminal donde se está ejecutando — termina con <code>?token=...</code>.`,
-    setupSubtitle: `Ejecuta Scaffold e inicializa un nuevo proyecto Chaskidoo en el directorio activo`,
+    setupSubtitle: `Ejecuta Scaffold e inicializa un nuevo proyecto Rocketdoo en el directorio activo`,
     setupTitle: `Configuración`,
     showAll: `Mostrar todos`,
     sshKey: `Clave SSH`,
@@ -604,6 +603,7 @@ const L = {
     moduleStatesLabel: `Estados de módulos`,
     confirmModuleUpdate: `¿Actualizar el módulo "{module}" en la base de datos "{db}"?\n\nEsto ejecuta 'odoo -u {module}', que reaplica datos XML sin noupdate="1" y puede sobrescribir registros que editaste a mano.`,
     updateReasonBusy: `Ya hay otra actualización en curso`,
+    updateReasonRebuild: `Hay una reconstrucción en curso; actualizar ahora la interrumpiría`,
     updateReasonNoDb: `No hay una base de datos seleccionada`,
     updateReasonNotInstalled: `El módulo no está instalado — ejecutar 'odoo -u' no haría nada`,
     webRestarted: `web reiniciado`,
@@ -612,9 +612,9 @@ const L = {
     gitmanCreateFailed: `No se pudo crear gitman.yaml`,
     nameAndUrlRequired: `El nombre y la URL son obligatorios`,
     gitmanYamlSaved: `gitman.yaml guardado`,
+    addonsPathUpdated: `addons_path actualizado: {changes}`,
+    dockerfileGitmanManual: `El Dockerfile no instala gitman: agregale a mano el COPY de gitman.yaml y el RUN gitman install, o Reconstruir no va a instalar nada`,
     saveFailed: `Error al guardar`,
-    buildCompleted: `Construcción completada`,
-    buildFailed: `Error al construir`,
     mailpitDisabled: `Mailpit deshabilitado`,
     mailpitEnabled: `Mailpit habilitado`,
     traefikDisabled: `Traefik deshabilitado`,
@@ -630,6 +630,13 @@ const L = {
     seedDatabase: `Base de datos de origen`,
     seedNone: `Ninguna — base nueva de cero (recomendado)`,
     seedSaved: `Origen de {env} guardado`,
+    importDatabase: `Importar base`,
+    importCompleted: `Importación en {env} completada`,
+    importFailed: `Falló la importación en {env}`,
+    importFromFile: `Un archivo`,
+    importFromEnv: `Desde {env}`,
+    importFilePath: `Ruta absoluta del archivo (zip de Odoo, .dump o .sql)`,
+    importConfirmTyped: `Esto reemplaza la base de datos y el filestore de {env} por los de {source}. Los usuarios y sus contraseñas pasan a ser los del origen.\n\nPara confirmar, escribí el nombre del entorno: {env}`,
     seedConfirmTyped: `Esto restaura la base local "{db}" como la base de {env} en el servidor.\n\nPara confirmar, escribí el nombre del entorno: {env}`,
     seedWarning: `Aviso del despliegue: {detail}`,
     dryRunPrefixOutput: `[simulación] `,
@@ -643,7 +650,7 @@ const L = {
     unpackInfoLoadFailed: `No se pudo cargar la información de desempaquetado`,
     unpackCompleted: `Desempaquetado completado`,
     unpackFailed: `Error al desempaquetar`,
-    noProjectsFoundInDir: `No se encontraron proyectos Chaskidoo en {dir}`,
+    noProjectsFoundInDir: `No se encontraron proyectos Rocketdoo en {dir}`,
     projectOpenedSwitching: `Proyecto "{name}" abierto — cambiando al Panel`,
     failedToOpenProject: `No se pudo abrir el proyecto`,
     failedToCreateDirectory: `No se pudo crear el directorio`,
@@ -670,7 +677,7 @@ const L = {
     branch: `Branch`,
     branchRev: `Branch / Rev`,
     build: `Build`,
-    buildingEllipsis: `Building…`,
+    buildHint: `Only builds the image; running containers keep the previous one`,
     cancel: `Cancel`,
     change: `Change`,
     checkPortAvailability: `Check port availability`,
@@ -769,7 +776,7 @@ const L = {
     helpInstancesDesc: `Deploy a full Odoo instance (Dockerfile + docker-compose + odoo.conf) to a remote VPS via SSH. Supports <b style="color:var(--tx);">stage</b> and <b style="color:var(--tx);">prod</b> environments, Docker or native deployment, and a dry-run mode to preview what will be sent before transferring any files.`,
     helpModulesDesc: `Scans the <code style="color:var(--lk);font-size:11px;">addons/</code> directory and lists every Odoo module with its version and dependencies. The <b style="color:var(--tx);">External Repos</b> section shows and edits <code style="color:var(--lk);font-size:11px;">gitman.yaml</code> — add, edit, or delete repos and then trigger a Docker rebuild to pull the changes into the container.`,
     helpPackDesc: `Create a portable ZIP of the entire environment — source code, database dump, and filestore — to share with a teammate. The recipient extracts the ZIP and runs <b style="color:var(--tx);">Unpack</b> to restore it with a single command. SSH keys are never included in the archive.`,
-    helpProjectsDesc: `Browse the filesystem to open existing Chaskidoo projects. Switching a project restarts the GUI server in the new directory so all views reflect the selected context.`,
+    helpProjectsDesc: `Browse the filesystem to open existing Rocketdoo projects. Switching a project restarts the GUI server in the new directory so all views reflect the selected context.`,
     helpServicesDesc: `<b style="color:var(--tx);">Mailpit</b> — toggle an SMTP testing server. Odoo sends emails to it instead of a real server; open its web UI, at the port the card shows, to inspect them. <b style="color:var(--tx);">Traefik</b> — configure a reverse proxy with local or production HTTPS, and get instructions to update your hosts file.`,
     helpSetupDesc: `<b style="color:var(--tx);">Scaffold</b> copies the base template files (Dockerfile, docker-compose, odoo.conf…) into the current directory. <b style="color:var(--tx);">Init Wizard</b> walks you through choosing the Odoo version, edition, ports, SSH keys, and third-party repos, then renders all templates.`,
     helpSubtitle: `Reference for all GUI features with their CLI equivalents`,
@@ -819,7 +826,7 @@ const L = {
     navSetup: `Setup`,
     newProjectNamePlaceholder: `my-odoo-project — directory name, no spaces`,
     noContainers: `No containers`,
-    noContainersFoundDesc: `Make sure you are in a Chaskidoo project directory and run <code style="color:var(--lk);">rkd up</code>`,
+    noContainersFoundDesc: `Make sure you are in a Rocketdoo project directory and run <code style="color:var(--lk);">rkd up</code>`,
     noContainersFoundTitle: `No containers found`,
     noContainersRunning: `No containers running`,
     noDatabasesFound: `No databases found`,
@@ -829,10 +836,10 @@ const L = {
     noInstancesConfigured: `No instances configured`,
     noMatches: `No matches`,
     noModulesFound: `No modules found`,
-    noProjectFoundDesc: `Initialize a Chaskidoo project to get started`,
+    noProjectFoundDesc: `Initialize a Rocketdoo project to get started`,
     noProjectFoundTitle: `No project found in this directory`,
     noProjectsFound: `No projects found`,
-    noProjectsFoundDesc: `A Chaskidoo project must have both <code style="color:var(--lk);">Dockerfile</code> and <code style="color:var(--lk);">docker-compose.yaml</code>`,
+    noProjectsFoundDesc: `A Rocketdoo project must have both <code style="color:var(--lk);">Dockerfile</code> and <code style="color:var(--lk);">docker-compose.yaml</code>`,
     noSshKeysFoundHint: `No SSH keys found in ~/.ssh/ — generate one with <code style="color:var(--lk);">ssh-keygen -t ed25519</code>`,
     noneOption: `— none —`,
     notConfigured: `Not configured`,
@@ -851,7 +858,7 @@ const L = {
     packButton: `Pack (rkd pack)`,
     packEnvironment: `Pack Environment`,
     packEnvironmentDesc: `Creates a ZIP with the full project (code + DB backup + filestore) to share with another developer.`,
-    packSubtitle: `Package and share complete Chaskidoo environments`,
+    packSubtitle: `Package and share complete Rocketdoo environments`,
     packTitle: `Pack / Unpack`,
     packingEllipsis: `Packing…`,
     path: `Path`,
@@ -865,7 +872,7 @@ const L = {
     projectNameLabel: `Project name *`,
     projectNamePlaceholder: `my-odoo-project — used as container name prefix`,
     projectsFoundCount: `{count} Project(s) Found`,
-    projectsSubtitle: `Discover, navigate and create Chaskidoo projects on this host`,
+    projectsSubtitle: `Discover, navigate and create Rocketdoo projects on this host`,
     projectsTitle: `Projects`,
     qsDeployDesc: `Push modules to a VPS target when ready for production.`,
     qsDeployTitle: `Deploy`,
@@ -883,6 +890,8 @@ const L = {
     quickStart: `Quick Start`,
     rebuild: `Rebuild`,
     rebuildDockerHint: `Rebuild Docker image after gitman changes`,
+    rebuildBlockedByUpdate: `A module update is running; rebuilding would recreate the container`,
+    rebuildHint: `Builds the image and recreates the containers with it`,
     recommendedBySender: `recommended by sender`,
     refresh: `Refresh`,
     repositoryConfiguration: `Repository configuration`,
@@ -918,7 +927,7 @@ const L = {
     pasteTokenPlaceholder: `Paste the token here`,
     sessionTokenRequired: `Session token required`,
     sessionTokenRequiredDesc: `This page has no valid session token. Open the URL printed by <code>rkd gui</code> in the terminal it is running from — it ends with <code>?token=...</code>.`,
-    setupSubtitle: `Scaffold and initialize a new Chaskidoo project in the active directory`,
+    setupSubtitle: `Scaffold and initialize a new Rocketdoo project in the active directory`,
     setupTitle: `Setup`,
     showAll: `Show all`,
     sshKey: `SSH Key`,
@@ -986,6 +995,7 @@ const L = {
     moduleStatesLabel: `Module states`,
     confirmModuleUpdate: `Update module "{module}" on database "{db}"?\n\nThis runs 'odoo -u {module}', which reapplies XML data without noupdate="1" and can overwrite records you edited by hand.`,
     updateReasonBusy: `Another update is already running`,
+    updateReasonRebuild: `A rebuild is running; updating now would interrupt it`,
     updateReasonNoDb: `No database selected`,
     updateReasonNotInstalled: `Module is not installed — 'odoo -u' on it would be a no-op`,
     webRestarted: `web restarted`,
@@ -994,9 +1004,9 @@ const L = {
     gitmanCreateFailed: `Could not create gitman.yaml`,
     nameAndUrlRequired: `Name and URL are required`,
     gitmanYamlSaved: `gitman.yaml saved`,
+    addonsPathUpdated: `addons_path updated: {changes}`,
+    dockerfileGitmanManual: `The Dockerfile does not install gitman: add the gitman.yaml COPY and the gitman install RUN by hand, or Rebuild will install nothing`,
     saveFailed: `Save failed`,
-    buildCompleted: `Build completed`,
-    buildFailed: `Build failed`,
     mailpitDisabled: `Mailpit disabled`,
     mailpitEnabled: `Mailpit enabled`,
     traefikDisabled: `Traefik disabled`,
@@ -1012,6 +1022,13 @@ const L = {
     seedDatabase: `Seed database`,
     seedNone: `None — fresh database from scratch (recommended)`,
     seedSaved: `{env} seed saved`,
+    importDatabase: `Import database`,
+    importCompleted: `Import into {env} completed`,
+    importFailed: `Import into {env} failed`,
+    importFromFile: `A file`,
+    importFromEnv: `From {env}`,
+    importFilePath: `Absolute path of the file (Odoo zip, .dump or .sql)`,
+    importConfirmTyped: `This replaces the database and filestore of {env} with those of {source}. Users and their passwords become those of the source.\n\nTo confirm, type the environment name: {env}`,
     seedConfirmTyped: `This restores the local database "{db}" as the {env} database on the server.\n\nTo confirm, type the environment name: {env}`,
     seedWarning: `Deploy warning: {detail}`,
     dryRunPrefixOutput: `[dry-run] `,
@@ -1025,7 +1042,7 @@ const L = {
     unpackInfoLoadFailed: `Could not load unpack info`,
     unpackCompleted: `Unpack completed`,
     unpackFailed: `Unpack failed`,
-    noProjectsFoundInDir: `No Chaskidoo projects found in {dir}`,
+    noProjectsFoundInDir: `No Rocketdoo projects found in {dir}`,
     projectOpenedSwitching: `Project "{name}" opened — switching to Dashboard`,
     failedToOpenProject: `Failed to open project`,
     failedToCreateDirectory: `Failed to create directory`,
@@ -1144,6 +1161,9 @@ function statusLabel(s) {
 const proj = ref(null)
 const ctrs = ref([])
 const projBusy = ref(true)
+// The one Docker operation that recreates or execs into the web container: 'rebuild',
+// 'update' or ''. A rebuild recreates the container an update is running inside.
+const dockerOp = ref('')
 // M7: `projBusy` used to gate the whole Dashboard/Containers content behind a `v-if`, so every
 // background refresh (a row action, a project switch) unmounted `ServiceTable` — closing any
 // open log viewer and its WebSocket. `projLoaded` gates that full-page spinner instead: true
@@ -1436,12 +1456,16 @@ const Dashboard = {
     const act        = ref('')
     const termAction = ref(null)
 
+    const termLabel = a => 'docker compose ' + (a === 'rebuild' ? 'up -d --build' : a)
+
     function docker(cmd) {
       act.value      = cmd
       termAction.value = cmd
+      if (cmd === 'rebuild') dockerOp.value = 'rebuild'
     }
     function onTermDone(code) {
       act.value = ''
+      if (termAction.value === 'rebuild') dockerOp.value = ''
       if (code === 0) {
         // Auto-close terminal then refresh — order matters: clear first to avoid remount loop
         setTimeout(() => { termAction.value = null; loadProjectContext() }, 1800)
@@ -1451,6 +1475,7 @@ const Dashboard = {
       }
     }
     function closeTerminal() {
+      if (termAction.value === 'rebuild') dockerOp.value = ''
       termAction.value = null
       act.value        = ''
       loadProjectContext()
@@ -1459,7 +1484,7 @@ const Dashboard = {
     onActivated(loadProjectContext)
     return {
       proj, ctrs, odooUp,
-      busy: projBusy, loaded: projLoaded, act, termAction,
+      busy: projBusy, loaded: projLoaded, act, termAction, termLabel, dockerOp,
       load: loadProjectContext, docker, onTermDone, closeTerminal, I,
     }
   },
@@ -1533,8 +1558,11 @@ const Dashboard = {
           <button @click="docker('stop')" class="btn btn-ghost" :disabled="act!==''">
             <span v-html="act==='stop'?I.spin:I.stop" :class="act==='stop'?'spin':''"></span> {{ $t('stop') }}
           </button>
-          <button @click="docker('build')" class="btn btn-ghost" :disabled="act!==''">
+          <button @click="docker('build')" class="btn btn-ghost" :disabled="act!==''" :title="$t('buildHint')">
             <span v-html="act==='build'?I.spin:I.build" :class="act==='build'?'spin':''"></span> {{ $t('build') }}
+          </button>
+          <button @click="docker('rebuild')" class="btn btn-ghost" :disabled="act!=='' || dockerOp!==''" :title="dockerOp==='update' ? $t('rebuildBlockedByUpdate') : $t('rebuildHint')">
+            <span v-html="act==='rebuild'?I.spin:I.build" :class="act==='rebuild'?'spin':''"></span> {{ $t('rebuild') }}
           </button>
           <button @click="docker('down')" class="btn btn-danger" :disabled="act!==''">
             <span v-html="act==='down'?I.spin:I.x" :class="act==='down'?'spin':''"></span> {{ $t('down') }}
@@ -1546,7 +1574,7 @@ const Dashboard = {
 
     <!-- Terminal lives OUTSIDE v-else so busy toggling never destroys/remounts it -->
     <div v-if="termAction" style="margin-top:20px;">
-      <DockerTerminal :url="'/ws/docker/'+termAction" :label="'docker compose '+termAction" @done="onTermDone" @close="closeTerminal" />
+      <DockerTerminal :url="'/ws/docker/'+termAction" :label="termLabel(termAction)" @done="onTermDone" @close="closeTerminal" />
     </div>
   </div>`
 }
@@ -1662,10 +1690,11 @@ const Modules = {
     const updateLabel = computed(() => `odoo -u ${updating.value} -d ${db.value}`)
 
     function canUpdate(m) {
-      return !!db.value && stateOf(m) === 'installed' && !updating.value
+      return !!db.value && stateOf(m) === 'installed' && !updating.value && dockerOp.value !== 'rebuild'
     }
     function updateReason(m) {
       if (updating.value) return t('updateReasonBusy')
+      if (dockerOp.value === 'rebuild') return t('updateReasonRebuild')
       if (!db.value) return t('updateReasonNoDb')
       if (stateOf(m) !== 'installed') return t('updateReasonNotInstalled')
       return ''
@@ -1691,7 +1720,16 @@ const Modules = {
     const gitExists   = ref(false)
     const gitBusy     = ref(false)
     const gitSaving   = ref(false)
-    const rebuildBusy = ref(false)
+    const rebuilding  = ref(false)
+    const rebuildOpen = ref(false)
+    watch(updating, v => {
+      if (v) dockerOp.value = 'update'
+      else if (dockerOp.value === 'update') dockerOp.value = ''
+    })
+    watch(rebuilding, v => {
+      if (v) dockerOp.value = 'rebuild'
+      else if (dockerOp.value === 'rebuild') dockerOp.value = ''
+    })
     const gitForm     = ref(null)
     const gitDirty    = computed(() =>
       JSON.stringify(gitSources.value) !== JSON.stringify(gitOriginal.value)
@@ -1708,6 +1746,12 @@ const Modules = {
       finally { gitBusy.value = false }
     }
 
+    function reportGitmanSync(r) {
+      const changes = (r.changes || []).filter(c => c !== 'collapsed to a single line')
+      if (r.action === 'updated' && changes.length) notify(t('addonsPathUpdated', { changes: changes.join(', ') }))
+      if (r.dockerfile === 'manual') notify(t('dockerfileGitmanManual'), 'err')
+    }
+
     async function initGitman() {
       gitSaving.value = true
       try {
@@ -1716,6 +1760,7 @@ const Modules = {
           gitExists.value   = true
           gitOriginal.value = []
           notify(t('gitmanYamlCreated'))
+          reportGitmanSync(r)
         } else notify(r.error || t('gitmanCreateFailed'), 'err')
       } catch(e) { notify(e.message, 'err') }
       finally { gitSaving.value = false }
@@ -1751,17 +1796,15 @@ const Modules = {
         if (r.ok) {
           gitOriginal.value = JSON.parse(JSON.stringify(gitSources.value))
           notify(t('gitmanYamlSaved'))
+          reportGitmanSync(r)
         } else notify(r.error || t('saveFailed'), 'err')
       } catch(e) { notify(e.message,'err') }
       finally { gitSaving.value = false }
     }
-    async function rebuildDocker() {
-      rebuildBusy.value = true
-      try {
-        const r = await api.post('/docker/build')
-        r.ok ? notify(t('buildCompleted')) : notify(r.stderr || t('buildFailed'),'err')
-      } catch(e) { notify(e.message,'err') }
-      finally { rebuildBusy.value = false; loadProjectContext() }
+    function onRebuildClosed() {
+      rebuilding.value = false
+      rebuildOpen.value = false
+      loadProjectContext()
     }
 
     watch(all, load)
@@ -1770,9 +1813,9 @@ const Modules = {
       mods, busy, all, q, filtered, load,
       dbs, dbError, db, stateOf, stateBadgeClass,
       updating, updateUrl, updateLabel, canUpdate, updateReason, startUpdate, onUpdateDone,
-      gitSources, gitExists, gitBusy, gitSaving, rebuildBusy, gitForm, gitDirty,
+      gitSources, gitExists, gitBusy, gitSaving, rebuilding, rebuildOpen, dockerOp, gitForm, gitDirty,
       addGitRepo, editGitRepo, deleteGitRepo, autoName, confirmGitForm,
-      saveGitman, rebuildDocker, initGitman, I
+      saveGitman, onRebuildClosed, initGitman, I
     }
   },
   template: `
@@ -1860,9 +1903,9 @@ const Modules = {
             <span v-html="gitSaving?I.spin:I.check" :class="gitSaving?'spin':''"></span>
             {{ gitSaving ? $t('savingEllipsis') : $t('saveChanges') }}
           </button>
-          <button v-if="gitExists" @click="rebuildDocker" class="btn btn-ghost btn-sm" :disabled="rebuildBusy" :title="$t('rebuildDockerHint')">
-            <span v-html="rebuildBusy?I.spin:I.build" :class="rebuildBusy?'spin':''"></span>
-            {{ rebuildBusy ? $t('buildingEllipsis') : $t('rebuild') }}
+          <button v-if="gitExists" @click="rebuilding=true; rebuildOpen=true" class="btn btn-ghost btn-sm" :disabled="rebuildOpen || dockerOp!==''" :title="dockerOp==='update' ? $t('rebuildBlockedByUpdate') : $t('rebuildDockerHint')">
+            <span v-html="rebuilding?I.spin:I.build" :class="rebuilding?'spin':''"></span>
+            {{ $t('rebuild') }}
           </button>
           <button v-if="gitExists" @click="addGitRepo" class="btn btn-ghost btn-sm" :disabled="gitForm!==null">
             <span v-html="I.plus"></span> {{ $t('addRepo') }}
@@ -1946,6 +1989,9 @@ const Modules = {
           </table>
         </div>
       </template>
+      <div v-if="rebuildOpen" style="margin-top:14px;">
+        <DockerTerminal url="/ws/docker/rebuild" label="docker compose up -d --build" @done="rebuilding=false" @close="onRebuildClosed" />
+      </div>
     </div>
   </div>`
 }
@@ -1961,6 +2007,10 @@ const Instances = {
     const dry   = ref({})
     const dbs   = ref([])
     const dbsError = ref('')
+    const importSrc  = ref({})
+    const importPath = ref({})
+    const importing  = ref(null)
+    const importUrl  = ref('')
 
     async function load() {
       busy.value = true
@@ -1994,9 +2044,42 @@ const Instances = {
       finally { dep.value[env] = false }
     }
 
+    const others = i => inst.value.filter(o => o.env !== i.env)
+    function importSource(i) {
+      if (i.env in importSrc.value) return importSrc.value[i.env]
+      return others(i).length ? others(i)[0].env : ''
+    }
+    function canImport(i) {
+      return !importing.value && (importSource(i) !== '' || !!(importPath.value[i.env] || '').trim())
+    }
+    function importDb(i) {
+      const env = i.env
+      const from = importSource(i)
+      const file = (importPath.value[env] || '').trim()
+      if (!dry.value[env] &&
+          prompt(t('importConfirmTyped', { source: from || file, env: env })) !== env) return
+      const source = from ? 'from_env=' + encodeURIComponent(from) : 'file=' + encodeURIComponent(file)
+      importUrl.value = '/ws/instance/import-db?env=' + encodeURIComponent(env) + '&' + source +
+        '&dry_run=' + (dry.value[env] ? 'true' : 'false')
+      importing.value = env
+      if (!dry.value[env]) window.addEventListener('beforeunload', warnBeforeUnload)
+    }
+    function warnBeforeUnload(e) { e.preventDefault(); e.returnValue = '' }
+    function onImportDone(code) {
+      window.removeEventListener('beforeunload', warnBeforeUnload)
+      notify(code === 0 ? t('importCompleted', { env: importing.value }) : t('importFailed', { env: importing.value }), code === 0 ? 'ok' : 'err')
+      load()
+    }
+    function closeImport() {
+      window.removeEventListener('beforeunload', warnBeforeUnload)
+      importing.value = null; importUrl.value = ''
+    }
+
     onActivated(load)
-    return { inst, busy, dep, dry, dbs, dbsError, load, deploy, setSeed, I }
+    return { inst, busy, dep, dry, dbs, dbsError, load, deploy, setSeed, I,
+             importSrc, importPath, importing, importUrl, others, importSource, canImport, importDb, onImportDone, closeImport }
   },
+  components: { DockerTerminal },
   template: `
   <div class="page fade-in">
     <div class="page-header">
@@ -2058,9 +2141,27 @@ const Instances = {
               <input type="checkbox" v-model="dry[i.env]" style="accent-color:var(--br);"> {{ $t('dryRun') }}
             </label>
           </div>
+
+          <div style="border-top:1px solid var(--ln);margin-top:14px;padding-top:14px;display:grid;gap:8px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <select :id="'import-src-'+i.env" class="input" :value="importSource(i)" @change="importSrc[i.env] = $event.target.value" :disabled="!!importing">
+                <option value="">{{ $t('importFromFile') }}</option>
+                <option v-for="o in others(i)" :key="o.env" :value="o.env">{{ $t('importFromEnv', { env: o.env }) }}</option>
+              </select>
+              <button @click="importDb(i)" class="btn btn-ghost" :disabled="!canImport(i)">
+                <span v-html="importing===i.env?I.spin:I.deploy" :class="importing===i.env?'spin':''"></span>
+                {{ $t('importDatabase') }}
+              </button>
+            </div>
+            <input v-if="importSource(i)===''" v-model="importPath[i.env]" class="input" type="text" :aria-label="$t('importFilePath')" :placeholder="$t('importFilePath')" :disabled="!!importing">
+          </div>
         </div>
       </div>
     </template>
+
+    <div v-if="importing" style="margin-top:14px;">
+      <DockerTerminal :key="importUrl" :url="importUrl" :label="'rkd instance import-db --env '+importing" @done="onImportDone" @close="closeImport" />
+    </div>
   </div>`
 }
 
@@ -2407,12 +2508,14 @@ const Deploy = {
     const hasConfig  = ref(false)
     const initForm   = ref({ target_name:'production', target_type:'vps', host:'', user:'ubuntu', ssh_port:22, ssh_key:'', deployment_type:'docker', force:false })
     const initBusy   = ref(false)
+    const sshKeys    = ref([])
 
     async function load() {
       busy.value = true
       try {
-        const [t,c] = await Promise.all([api.get('/deploy/targets'), api.get('/deploy/config')])
-        targets.value = t.targets||[]; hasConfig.value = c.exists
+        const [t,c,k] = await Promise.all([api.get('/deploy/targets'), api.get('/deploy/config'), api.get('/setup/ssh-keys')])
+        targets.value = t.targets||[]; hasConfig.value = c.exists; sshKeys.value = k.keys||[]
+        if (!initForm.value.ssh_key && sshKeys.value.length) initForm.value.ssh_key = '~/.ssh/' + sshKeys.value[0]
       } catch { notify(t('loadFailed'),'err') }
       finally { busy.value = false }
     }
@@ -2420,7 +2523,12 @@ const Deploy = {
       const k = target+dry_run; depBusy.value[k] = true; output.value = ''
       try {
         const r = await api.post('/deploy/run', { target, dry_run, modules:[], skip_backup:false, skip_validation:false })
-        output.value = r.ok ? '✓ '+(dry_run?t('dryRunPrefixOutput'):'')+t('deployDoneOutput')+(r.result||r.message||'') : '✗ '+r.error
+        // The verdict says which step failed, never why. The deployer's own
+        // chronology is the diagnosis, and it used to end up only in the
+        // server's stdout, which is not the user's to read.
+        const detail = (r.logs||[]).map(l => l.message||l).join('\n')
+        output.value = (r.ok ? '✓ '+(dry_run?t('dryRunPrefixOutput'):'')+t('deployDoneOutput')+(r.message||'')
+                             : '✗ '+(r.error||t('failed'))) + (detail ? '\n\n'+detail : '')
         r.ok ? notify(dry_run ? t('dryRunTargetDone', { target: target }) : t('deployTargetDone', { target: target })) : notify(r.error||t('failed'),'err')
       } catch(e) { notify(e.message,'err'); output.value = '✗ '+e.message }
       finally { delete depBusy.value[k] }
@@ -2444,7 +2552,7 @@ const Deploy = {
       finally { initBusy.value = false }
     }
     onActivated(load)
-    return { targets, busy, depBusy, valBusy, validation, output, hasConfig, initForm, initBusy, load, deployTarget, validate, initDeploy, I }
+    return { targets, busy, depBusy, valBusy, validation, output, hasConfig, initForm, initBusy, sshKeys, load, deployTarget, validate, initDeploy, I }
   },
   template: `
   <div class="page fade-in">
@@ -2501,8 +2609,14 @@ const Deploy = {
             <div><label style="font-size:12px;color:var(--mu);display:block;margin-bottom:4px;">{{ $t('deploymentLabel') }}</label>
               <select v-model="initForm.deployment_type" class="input"><option value="docker">docker</option><option value="native">native</option></select></div>
           </div>
-          <div><label style="font-size:12px;color:var(--mu);display:block;margin-bottom:4px;">{{ $t('sshKeyPathLabel') }}</label>
-            <input v-model="initForm.ssh_key" class="input" :placeholder="$t('sshKeyPathPlaceholder')" /></div>
+          <div v-if="sshKeys.length"><label style="font-size:12px;color:var(--mu);display:block;margin-bottom:4px;">{{ $t('sshKeyFromDir') }}</label>
+            <select v-model="initForm.ssh_key" class="input">
+              <option v-for="k in sshKeys" :key="k" :value="'~/.ssh/' + k">{{ k }}</option>
+              <option v-if="initForm.ssh_key && !sshKeys.some(k => '~/.ssh/' + k === initForm.ssh_key)" :value="initForm.ssh_key">{{ initForm.ssh_key }}</option>
+            </select></div>
+          <div v-else><label style="font-size:12px;color:var(--mu);display:block;margin-bottom:4px;">{{ $t('sshKeyPathLabel') }}</label>
+            <input v-model="initForm.ssh_key" class="input" :placeholder="$t('sshKeyPathPlaceholder')" />
+            <div style="font-size:11px;color:var(--mu);margin-top:5px;" v-html="$t('noSshKeysFoundHint')"></div></div>
         </div>
         <div style="margin-top:14px;border-top:1px solid var(--ln);padding-top:12px;">
           <button @click="initDeploy" class="btn btn-primary" :disabled="initBusy">
@@ -2733,7 +2847,7 @@ const Pack = {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   PROJECTS — Discover, navigate & create Chaskidoo projects
+   PROJECTS — Discover, navigate & create Rocketdoo projects
 ══════════════════════════════════════════════════════════════════════════ */
 const Projects = {
   setup() {
@@ -3305,12 +3419,12 @@ const App = {
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="logo-area">
-        <div class="logo-icon" style="background:none;box-shadow:none;">
-          <img src="/static/brand/chaskidoo-icon.svg" alt="Chaskidoo" width="38" height="38" style="display:block;border-radius:10px;">
+        <div class="logo-icon">
+          <span v-html="I.rocket" style="width:18px;height:18px;color:var(--on-br);"></span>
         </div>
         <div>
-          <div class="logo-text">chaskidoo <span class="v3-badge">{{ rkdVersion ? 'v'+rkdVersion : 'v3' }}</span></div>
-          <div class="logo-sub">Manexware</div>
+          <div class="logo-text">RKD <span class="v3-badge">{{ rkdVersion ? 'v'+rkdVersion : 'v3' }}</span></div>
+          <div class="logo-sub">Rocketdoo</div>
         </div>
       </div>
 
@@ -3341,7 +3455,7 @@ const App = {
       </nav>
 
       <div class="sidebar-footer">
-        <div style="color:var(--su);margin-bottom:8px;">Chaskidoo<span v-if="rkdVersion"> v{{ rkdVersion }}</span></div>
+        <div style="color:var(--su);margin-bottom:8px;">Rocketdoo<span v-if="rkdVersion"> v{{ rkdVersion }}</span></div>
         <a href="https://rkd-docs.readthedocs.io" target="_blank"
            style="color:var(--lk);text-decoration:none;font-size:11px;display:inline-flex;align-items:center;gap:4px;">
           <span v-html="I.ext" style="width:10px;height:10px;"></span> {{ $t('documentation') }}

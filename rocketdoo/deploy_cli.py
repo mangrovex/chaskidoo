@@ -8,9 +8,13 @@ from pathlib import Path
 import click
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Confirm
 from rich.table import Table
+
+from rocketdoo.cli_output import format_outcome, format_when
+from rocketdoo.core import history
 
 console = Console()
 
@@ -284,6 +288,37 @@ def list_targets(ctx):
     ctx.invoke(deploy_config)
 
 
+@deploy.command(name="history")
+@click.option("--limit", "-n", default=20, show_default=True, help="Entries to show (0 = all)")
+@click.option("--target", "-t", help="Only this target or environment")
+def deploy_history(limit, target):
+    """
+    Show the recorded deployments, newest first
+
+    Covers module deploys, instance deploys and database imports.
+    """
+    entries = history.read(Path.cwd(), limit=limit or None, target=target)
+    if not entries:
+        console.print("No deployments recorded yet.")
+        return
+
+    table = Table(box=box.SIMPLE)
+    for column in ("When", "Kind", "Target", "Outcome", "Modules", "Commit", "Message"):
+        table.add_column(column)
+    for entry in entries:
+        modules = entry.get("modules")
+        table.add_row(
+            format_when(entry.get("started_at")),
+            escape(str(entry.get("kind", ""))),
+            escape(str(entry.get("target", ""))),
+            format_outcome(str(entry.get("outcome", ""))),
+            str(len(modules)) if isinstance(modules, list) else "-",
+            str(entry.get("commit", ""))[:8] or "-",
+            escape(str(entry.get("message", ""))),
+        )
+    console.print(table)
+
+
 @deploy.command(name="run")
 @click.option("--target", "-t", required=True, help="Target name from deploy.yaml")
 @click.option("--module", "-m", multiple=True, help="Specific module(s) to deploy (default: all)")
@@ -406,9 +441,9 @@ def deploy_run(ctx, target, module, dry_run, skip_backup, skip_validation, yes):
     target_type = target_config.get("type")
 
     if target_type == "vps":
-        deployer = VPSDeployer(target, target_config, project_path)
+        deployer = VPSDeployer(target, target_config, project_path, deploy_config=config)
     elif target_type == "odoo-sh":
-        deployer = OdooSHDeployer(target, target_config, project_path)
+        deployer = OdooSHDeployer(target, target_config, project_path, deploy_config=config)
     else:
         console.print(f"\n[red]❌ Unknown target type: {target_type}[/red]\n")
         return

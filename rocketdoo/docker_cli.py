@@ -4,10 +4,16 @@ import sys
 from pathlib import Path
 
 import click
+from rich import box
+from rich.console import Console
+from rich.markup import escape
+from rich.table import Table
 
+from rocketdoo.cli_output import format_outcome, format_when
 from rocketdoo.core.addons_path import ensure_addons_path
 from rocketdoo.core.compose import docker_available, run_compose
 from rocketdoo.core.gitman_config import gitman_ssh_hosts
+from rocketdoo.core.status import project_status
 
 
 def _private_gitman_hosts(root: Path | None = None) -> list[str]:
@@ -73,8 +79,9 @@ def up(detached, extra_args):
     if detached:
         args.append("-d")
     if extra_args:
+        args.extend(extra_args)
         args.extend(arg for arg in extra_args if not (private_build and arg == "--build"))
-    run_compose(*args)
+    run_compose(*args, timeout=None)
 
 
 # ==============================
@@ -92,7 +99,7 @@ def restart(timeout, services):
         args.extend(["-t", str(timeout)])
     if services:
         args.extend(services)
-    run_compose(*args)
+    run_compose(*args, timeout=None)
 
 
 # ==============================
@@ -109,7 +116,7 @@ def down(volumes, extra_args):
         args.append("-v")
     if extra_args:
         args.extend(extra_args)
-    run_compose(*args)
+    run_compose(*args, timeout=None)
 
 
 # ==============================
@@ -117,9 +124,46 @@ def down(volumes, extra_args):
 # ==============================
 @docker.command(name="status")
 def status():
-    """Equivalent to: docker compose ps"""
-    ensure_docker_installed()
-    run_compose("ps")
+    """Equivalent to: docker compose ps, plus the last deployment of each target"""
+    has_docker = docker_available()
+    if has_docker:
+        run_compose("ps", timeout=None)
+    else:
+        click.echo("❌ Docker is not installed or not in the PATH.", err=True)
+    _print_status(Path.cwd())
+    if not has_docker:
+        sys.exit(1)
+
+
+def _print_status(root: Path):
+    report = project_status(root)
+    console = Console()
+
+    if report["services"]:
+        table = Table(title="Services", box=box.SIMPLE)
+        table.add_column("Service")
+        table.add_column("State")
+        for service in report["services"]:
+            state = "[green]running[/green]" if service["running"] else "[red]not running[/red]"
+            table.add_row(escape(service["name"]), state)
+        console.print(table)
+
+    if report["deployments"]:
+        table = Table(title="Deployments", box=box.SIMPLE)
+        for column in ("Scope", "Target", "Last outcome", "When", "Commit"):
+            table.add_column(column)
+        for row in report["deployments"]:
+            if row["outcome"]:
+                table.add_row(
+                    row["scope"],
+                    escape(row["name"]),
+                    format_outcome(row["outcome"]),
+                    format_when(row["started_at"]),
+                    row["commit"][:8] or "-",
+                )
+            else:
+                table.add_row(row["scope"], escape(row["name"]), "[dim]never deployed[/dim]", "-", "-")
+        console.print(table)
 
 
 # ==============================
@@ -129,7 +173,7 @@ def status():
 def stop():
     """Equivalent to: docker compose stop"""
     ensure_docker_installed()
-    run_compose("stop")
+    run_compose("stop", timeout=None)
 
 
 # ==============================
@@ -139,7 +183,7 @@ def stop():
 def pause():
     """Equivalent to: docker compose pause"""
     ensure_docker_installed()
-    run_compose("pause")
+    run_compose("pause", timeout=None)
 
 
 # ==============================
@@ -194,11 +238,11 @@ def build(tag, rebuild):
         if _build_private_gitman_with_compose():
             args = ["up", "-d"]
             click.echo(f"🚀 Executing: docker compose {' '.join(args)}")
-            run_compose(*args, check=True)
+            run_compose(*args, check=True, timeout=None)
         else:
             args = ["up", "-d", "--build"]
             click.echo(f"🚀 Executing: docker compose {' '.join(args)}")
-            run_compose(*args, check=True)
+            run_compose(*args, check=True, timeout=None)
     else:
         # Standard docker build
         command = ["docker", "build"]
@@ -217,4 +261,12 @@ def build(tag, rebuild):
 
         click.echo("🔨 Building Docker image...")
         click.echo(f"🚀 Executing: {' '.join(command)}")
-        subprocess.run(command, check=True, env=env)
+        # BuildKit explicitly: the generated Dockerfile copies the project's
+        # requirements.txt with the glob `requirements.tx[t]`, which the classic
+        # builder rejects with "COPY failed: no source files were specified"
+        # when the file is absent. Docker >= 23 defaults to BuildKit, but
+        # DOCKER_BUILDKIT=0 in the environment or Docker <= 22.x (20.10 ships
+        # with Ubuntu 20.04/22.04) would break the build of every project
+        # without that file (#336). `docker compose` already uses BuildKit, so
+        # --rebuild was never affected.
+        subprocess.run(command, check=True, env={**(env or os.environ), "DOCKER_BUILDKIT": "1"})

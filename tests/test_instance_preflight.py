@@ -4,6 +4,7 @@ dry-run that neither claims success nor writes."""
 import subprocess
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from rocketdoo import instance_cli
@@ -36,6 +37,7 @@ def _local(**overrides) -> dict:
         "build_needs_ssh": False,
         "key_file": True,
         "invalid_identifiers": [],
+        "native_host_clash": [],
     }
     local.update(overrides)
     return local
@@ -158,9 +160,9 @@ class TestTheSshAgentSocket:
 
     def test_the_fact_reads_the_environment(self, tmp_path, monkeypatch):
         monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
-        assert preflight.local_facts(tmp_path, _cfg())["ssh_auth_sock"] is True
+        assert preflight.local_facts(tmp_path, _cfg(), env="prod")["ssh_auth_sock"] is True
         monkeypatch.delenv("SSH_AUTH_SOCK")
-        assert preflight.local_facts(tmp_path, _cfg())["ssh_auth_sock"] is False
+        assert preflight.local_facts(tmp_path, _cfg(), env="prod")["ssh_auth_sock"] is False
 
 
 class TestWhetherTheBuildForwardsAnAgent:
@@ -224,11 +226,13 @@ class TestWarnings:
         assert "5376 MiB" in memory["detail"]
         assert _evaluate(remote=_remote(mem_kb=str(5376 * 1024)))["memory"]["ok"] is True
 
-    def test_more_cron_threads_raise_the_threshold(self, monkeypatch):
+    def test_more_cron_threads_raise_the_threshold(self):
+        # Through `resources` now, which is where the value comes from (#332),
+        # instead of monkeypatching the constant the check no longer reads.
         remote = _remote(mem_kb=str(5376 * 1024))
-        monkeypatch.setattr(preflight, "CRON_THREADS", 2)
 
-        assert _evaluate(remote=remote)["memory"]["ok"] is False
+        assert _evaluate(remote=remote)["memory"]["ok"] is True
+        assert _evaluate(_cfg(resources={"max_cron_threads": 2}), remote=remote)["memory"]["ok"] is False
 
     def test_native_counts_the_distro_postgresql_not_the_profile(self):
         """Native does not apply pg_profile: Debian's cluster keeps 128 MiB."""
@@ -237,11 +241,33 @@ class TestWarnings:
         assert "5248 MiB" in detail
 
     def test_the_hint_names_levers_that_exist(self):
+        """This assertion is inverted from what it used to say, and on purpose.
+
+        Before #332 the hint could only offer "deploy as stage" or "get more
+        RAM", because workers and the memory limits were constants: naming them
+        would have sent the operator looking for a knob that did not exist.
+        Now `resources` is that knob, so the hint has to name it.
+        """
         hint = _evaluate(remote=_remote(mem_kb="1"))["memory"]["hint"]
 
+        assert "resources" in hint and "limit_memory_soft" in hint
         assert "stage" in hint and "more RAM" in hint
-        assert "limit_memory_soft" not in hint and "workers," not in hint.split("stage")[0]
         assert "Add swap" not in hint
+
+    def test_the_memory_check_adds_up_what_the_environment_deploys(self):
+        """The conf that gets written and the sum the check makes are one
+        answer: a `resources` the VPS cannot hold is caught before deploying."""
+        remote = _remote(mem_kb=str(4 * 1024 * 1024))
+        # The shape measured on a real customer conf: workers from the CPU
+        # formula, memory left at Odoo's own 2 GiB default. 8 processes x 2 GiB
+        # does not fit in 4 GiB, and before #332 the check could not see it.
+        heavy = _cfg(resources={"workers": 5, "limit_memory_soft": 2147483648})
+
+        check = _evaluate(heavy, remote=remote)["memory"]
+
+        assert check["ok"] is False
+        assert "5 workers" in check["detail"]
+        assert "2048 MiB soft limit" in check["detail"]
 
     def test_a_shared_buffers_without_a_unit_does_not_raise(self):
         assert preflight._mib("256") == 0
@@ -293,7 +319,7 @@ class TestLocalFacts:
     def test_what_the_project_holds(self, tmp_path, monkeypatch):
         monkeypatch.setattr(preflight, "_agent_has_keys", lambda: False)
 
-        facts = preflight.local_facts(tmp_path, _cfg(db_user="bad-name"))
+        facts = preflight.local_facts(tmp_path, _cfg(db_user="bad-name"), env="prod")
 
         assert facts["enterprise_dir"] is False
         assert facts["agent_has_keys"] is False
@@ -456,7 +482,7 @@ class TestADeployThatIsBlocked:
         assert self._docker(tmp_path).deploy() is False
         sent = " ".join(" ".join(map(str, cmd)) + (kw.get("input") or "") for cmd, kw in traced)
         assert "rsync" not in sent and "docker compose build" not in sent
-        assert not (tmp_path / ".rkd").exists()
+        assert {p.name for p in (tmp_path / ".rkd").iterdir()} == {"history.jsonl"}
 
     def test_docker_stops_on_a_missing_local_enterprise_before_any_transfer(
         self, tmp_path, monkeypatch, traced, green_preflight
@@ -538,7 +564,7 @@ class TestTheConfiguredKey:
 
         vps = {"host": "h", "user": "u", "port": 22, "auth_method": "ssh_key", "ssh_key": "hdmsoft"}
 
-        facts = preflight.local_facts(tmp_path, _cfg(vps=vps))
+        facts = preflight.local_facts(tmp_path, _cfg(vps=vps), env="prod")
 
         assert facts["key_file"] is True
 
@@ -662,9 +688,9 @@ class TestGitman:
     def test_local_facts_read_the_gitman_file_for_both_types(self, tmp_path):
         (tmp_path / "gitman.yaml").write_text("sources:\n  - repo: https://h/a.git\n    scripts: [x]\n")
         for kind in ("docker", "native"):
-            facts = preflight.local_facts(tmp_path, _cfg(type=kind, **self.CFG))
+            facts = preflight.local_facts(tmp_path, _cfg(type=kind, **self.CFG), env="prod")
             assert facts["gitman_urls"] == ["https://h/a.git"] and facts["gitman_scripts"] is True
-        off = preflight.local_facts(tmp_path, _cfg(type="native", use_gitman=False))
+        off = preflight.local_facts(tmp_path, _cfg(type="native", use_gitman=False), env="prod")
         assert off["gitman_urls"] == [] and off["gitman_scripts"] is False
 
     def test_the_urls_come_from_the_file_and_are_probed(self, tmp_path, monkeypatch):
@@ -818,7 +844,338 @@ class TestSeeding:
         monkeypatch.setattr(preflight, "filestore_bytes", lambda container, db: 50)
         monkeypatch.setattr(preflight, "pg_major_version", lambda compose: 16)
 
-        facts = preflight.local_facts(tmp_path, _cfg(**self.SEEDED))
+        facts = preflight.local_facts(tmp_path, _cfg(**self.SEEDED), env="prod")
 
         assert facts["seed_exists"] and facts["seed_bytes"] == 150 and facts["local_pg_major"] == 16
-        assert "seed_exists" not in preflight.local_facts(tmp_path, _cfg())
+        assert "seed_exists" not in preflight.local_facts(tmp_path, _cfg(), env="prod")
+
+
+class TestNativeHostClash:
+    """Two native environments on one host destroy each other (#319).
+
+    The native path shares every path between environments, so the second
+    deploy rewrites the first one's conf, repoints the single systemd unit and
+    rsyncs --delete over its addons — reporting success while doing it. Docker
+    isolates each environment under /opt/odoo-{env}, so it never applies there.
+    """
+
+    @staticmethod
+    def _write(tmp_path, environments):
+        (tmp_path / ".rkd").mkdir(exist_ok=True)
+        (tmp_path / ".rkd" / "instance.yaml").write_text(yaml.safe_dump({"environments": environments}))
+
+    @staticmethod
+    def _env(kind="native", host="vps.example.com"):
+        return {"type": kind, "vps": {"host": host, "user": "u", "port": 22, "auth_method": "ssh_key"}}
+
+    def _check(self, tmp_path, cfg, env="prod"):
+        facts = preflight.local_facts(tmp_path, cfg, env=env)
+        found = [c for c in preflight.evaluate(cfg, facts, env=env) if c["name"] == "native host"]
+        return found[0] if found else None
+
+    def test_same_host_blocks(self, tmp_path):
+        self._write(tmp_path, {"stage": self._env(), "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        check = self._check(tmp_path, cfg)
+
+        assert check["level"] == "block"
+        assert check["ok"] is False
+        assert "stage" in check["detail"]
+
+    def test_different_hosts_pass(self, tmp_path):
+        self._write(tmp_path, {"stage": self._env(host="stage.example.com"), "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+    def test_a_docker_sibling_on_the_same_host_is_fine(self, tmp_path):
+        # Docker keeps its environment under /opt/odoo-{env}: nothing is shared.
+        self._write(tmp_path, {"stage": self._env(kind="docker"), "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+    def test_docker_deploys_get_no_such_check(self, tmp_path):
+        self._write(tmp_path, {"stage": self._env(), "prod": self._env(kind="docker")})
+        cfg = _cfg(type="docker", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg) is None
+
+    def test_host_comparison_ignores_case_and_padding(self, tmp_path):
+        self._write(tmp_path, {"stage": self._env(host="  VPS.Example.COM "), "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is False
+
+    def test_lone_environment_passes(self, tmp_path):
+        self._write(tmp_path, {"prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+    def test_missing_or_unreadable_file_stays_quiet(self, tmp_path):
+        # The deploy could not have loaded it either, and it already failed on
+        # that: this check does not turn an unrelated problem into its own.
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+        (tmp_path / ".rkd").mkdir(exist_ok=True)
+        (tmp_path / ".rkd" / "instance.yaml").write_text("environments: [not, a, mapping")
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+    def test_a_sibling_with_an_empty_vps_block_does_not_crash(self, tmp_path):
+        """`vps:` with no value is a file the deploy loads fine (#319 review).
+
+        A raw safe_load turns it into None and the next .get() raises, which
+        blocked a perfectly deployable prod with an AttributeError — the false
+        positive this check exists to avoid. Reading through the loader gives
+        the model's default instead, with an empty host.
+        """
+        (tmp_path / ".rkd").mkdir(exist_ok=True)
+        (tmp_path / ".rkd" / "instance.yaml").write_text(
+            "environments:\n  stage:\n    type: native\n    vps:\n  prod:\n    type: native\n"
+            "    vps:\n      host: vps.example.com\n      user: u\n"
+        )
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        check = self._check(tmp_path, cfg)
+
+        assert check["ok"] is True
+
+    def test_the_bare_environment_map_is_read_too(self, tmp_path):
+        # No `environments:` wrapper. The model accepts it, so the check has to
+        # see it: otherwise the deploy keeps destroying the sibling in silence.
+        (tmp_path / ".rkd").mkdir(exist_ok=True)
+        (tmp_path / ".rkd" / "instance.yaml").write_text(yaml.safe_dump({"stage": self._env(), "prod": self._env()}))
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is False
+
+    def test_the_flat_connection_fields_are_read_too(self, tmp_path):
+        # The shape the GUI used to write: host/user/port loose, with no `vps:`.
+        flat = {"type": "native", "host": "vps.example.com", "user": "u", "port": 22}
+        self._write(tmp_path, {"stage": flat, "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is False
+
+    def test_the_same_host_on_another_ssh_port_is_another_server(self, tmp_path):
+        # A port-forward to two machines behind one IP is ordinary with NAT, and
+        # a false positive here blocks a deploy that works.
+        other = self._env()
+        other["vps"]["port"] = 2222
+        self._write(tmp_path, {"stage": other, "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+    def test_an_environments_key_of_the_wrong_shape_stays_quiet(self, tmp_path):
+        # Valid YAML, wrong shape: the loader rejects it and so the deploy did too.
+        (tmp_path / ".rkd").mkdir(exist_ok=True)
+        (tmp_path / ".rkd" / "instance.yaml").write_text("environments:\n  - a\n  - b\n")
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        assert self._check(tmp_path, cfg)["ok"] is True
+
+    def test_the_host_of_the_environment_being_deployed_is_normalised_too(self, tmp_path):
+        # Both sides go through strip().lower(), not just the sibling's.
+        self._write(tmp_path, {"stage": self._env(), "prod": self._env()})
+        vps = {**self._env()["vps"], "host": "  VPS.Example.COM "}
+        cfg = _cfg(type="native", vps=vps)
+
+        assert self._check(tmp_path, cfg)["ok"] is False
+
+    def test_it_blocks_the_deploy(self, tmp_path):
+        self._write(tmp_path, {"stage": self._env(), "prod": self._env()})
+        cfg = _cfg(type="native", vps=self._env()["vps"])
+
+        facts = preflight.local_facts(tmp_path, cfg, env="prod")
+        blocking = preflight.blocking(preflight.evaluate(cfg, facts, env="prod"))
+
+        assert "native host" in [c["name"] for c in blocking]
+
+
+def _endpoint(env="stage", type="docker", host=("vps.example.com", 22), odoo_version="17.0", **overrides):
+    return {
+        "env": env,
+        "type": type,
+        "db_user": f"odoo_{env}",
+        "db_name": f"odoo_{env}",
+        "dir": f"/opt/odoo-{env}/{env}" if type == "docker" else "",
+        "host": host,
+        "odoo_version": odoo_version,
+        **overrides,
+    }
+
+
+def _import_remote(**overrides):
+    return {
+        "reachable": "yes",
+        "free_tmp_kb": str(100 * GIB),
+        "free_data_kb": str(100 * GIB),
+        "dest_ready": "yes",
+        "dest_pg_num": "160000",
+        "source_exists": "1",
+        "source_db_bytes": str(GIB * 1024),
+        "source_pg_num": "160000",
+        "source_filestore_kb": "0",
+        **overrides,
+    }
+
+
+def _import(dest=None, source="default", file_facts=None, remote="default"):
+    source = _endpoint("prod") if source == "default" else source
+    remote = _import_remote() if remote == "default" else remote
+    return _by_name(preflight.import_checks(dest or _endpoint(), source, file_facts, remote))
+
+
+class TestImportChecks:
+    def test_a_green_import_passes_everything(self):
+        checks = preflight.import_checks(_endpoint(), _endpoint("prod"), None, _import_remote())
+        assert preflight.blocking(checks) == []
+        assert all(c["level"] == "block" for c in checks)
+
+    def test_different_hosts_block(self):
+        assert _import(source=_endpoint("prod", host=("other", 22)), remote=None)["same host"]["ok"] is False
+        assert _import(remote=None)["same host"]["ok"] is True
+
+    def test_two_native_environments_on_one_host_block_but_docker_with_native_does_not(self):
+        native = _import(_endpoint(type="native"), _endpoint("prod", type="native"), remote=None)
+        mixed = _import(_endpoint(), _endpoint("prod", type="native"), remote=None)
+        assert native["native pair"]["ok"] is False
+        assert mixed["native pair"]["ok"] is True
+
+    def test_the_native_pair_is_not_asked_across_hosts(self):
+        assert "native pair" not in _import(
+            _endpoint(type="native"), _endpoint("prod", type="native", host=("o", 22)), remote=None
+        )
+
+    def test_a_different_odoo_series_blocks(self):
+        assert _import(source=_endpoint("prod", odoo_version="18.0"), remote=None)["odoo version"]["ok"] is False
+        assert _import(source=_endpoint("prod", odoo_version="17"), remote=None)["odoo version"]["ok"] is True
+
+    def test_the_series_of_a_file_is_compared_too(self):
+        assert (
+            _import(source=None, file_facts={"error": "", "odoo_version": "16.0"}, remote=None)["odoo version"]["ok"] is False
+        )
+        assert (
+            _import(source=None, file_facts={"error": "", "odoo_version": "17.0"}, remote=None)["odoo version"]["ok"] is True
+        )
+
+    def test_an_unknown_series_is_not_compared(self):
+        got = _import(source=None, file_facts={"error": "", "odoo_version": ""}, remote=None)["odoo version"]
+        assert got["ok"] is True and "not compared" in got["detail"]
+
+    def test_an_unusable_file_blocks_with_its_own_reason(self):
+        got = _import(source=None, file_facts={"error": "unknown format", "odoo_version": ""}, remote=None)["import file"]
+        assert got["ok"] is False and got["detail"] == "unknown format"
+
+    def test_invalid_identifiers_block(self):
+        assert _import(source=_endpoint("prod", db_name="bad name"), remote=None)["database identifiers"]["ok"] is False
+
+    def test_an_undeployed_destination_blocks(self):
+        assert _import(remote=_import_remote(dest_ready="no"))["destination"]["ok"] is False
+
+    def test_a_missing_source_database_blocks(self):
+        assert _import(remote=_import_remote(source_exists=""))["source database"]["ok"] is False
+
+    @pytest.mark.parametrize(
+        ("source_pg", "dest_pg", "ok"), [("160000", "150000", False), ("150000", "160000", True), ("", "160000", True)]
+    )
+    def test_the_postgresql_series_cannot_go_down(self, source_pg, dest_pg, ok):
+        got = _import(remote=_import_remote(source_pg_num=source_pg, dest_pg_num=dest_pg))["postgresql version"]
+        assert got["ok"] is ok
+        if not source_pg:
+            assert "not compared" in got["detail"]
+
+    def test_the_disk_needs_5_gib_plus_twice_the_size_and_the_smaller_free_value_wins(self):
+        size_kb = 10 * GIB
+        needed = 5 * GIB + 2 * size_kb
+        base = {"source_db_bytes": str(size_kb * 1024)}
+        short = _import(remote=_import_remote(free_tmp_kb=str(needed - 1), free_data_kb=str(1000 * GIB), **base))["disk space"]
+        enough = _import(remote=_import_remote(free_tmp_kb=str(needed), free_data_kb=str(needed + 1), **base))["disk space"]
+        data_short = _import(remote=_import_remote(free_tmp_kb=str(1000 * GIB), free_data_kb=str(needed - 1), **base))[
+            "disk space"
+        ]
+        assert (short["ok"], enough["ok"], data_short["ok"]) == (False, True, False)
+        assert "GiB" in short["detail"]
+
+    def test_the_file_size_counts_and_an_unmeasured_disk_blocks(self):
+        facts = {"error": "", "odoo_version": "", "bytes": 30 * GIB * 1024}
+        assert (
+            _import(source=None, file_facts=facts, remote=_import_remote(free_tmp_kb=str(60 * GIB)))["disk space"]["ok"]
+            is False
+        )
+        blind = _import(remote=_import_remote(free_tmp_kb="", free_data_kb=""))["disk space"]
+        assert blind["ok"] is False and "could not be measured" in blind["detail"]
+
+    def test_an_unreachable_server_skips_the_remote_checks(self):
+        got = _import(remote={"reachable": "no", "kind": "timeout", "error": "no answer"})
+        assert got["vps connection"]["ok"] is False
+        assert "destination" not in got
+
+    def test_a_local_blocker_does_not_open_a_session(self, monkeypatch):
+        monkeypatch.setattr(preflight, "_probe", lambda *a, **k: pytest.fail("the session was opened"))
+        checks = preflight.import_run(
+            {}, {}, dest=_endpoint(), source=_endpoint("prod", host=("o", 1)), file_facts=None, script="x"
+        )
+        assert preflight.blocking(checks)
+
+    def test_a_green_run_probes_once_and_returns_the_remote_checks(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(preflight, "_probe", lambda *a, **k: calls.append(a) or _import_remote())
+        checks = preflight.import_run(
+            {}, {"user": "u"}, dest=_endpoint(), source=_endpoint("prod"), file_facts=None, script="x"
+        )
+        assert len(calls) == 1
+        assert "disk space" in _by_name(checks)
+
+
+class TestImportDiskSpaceNotes:
+    def test_a_custom_dump_says_its_size_is_a_floor(self):
+        facts = {"error": "", "format": "custom", "odoo_version": "", "bytes": 1024}
+        got = _import(source=None, file_facts=facts)["disk space"]["detail"]
+        assert "compressed dump" in got and "several times" in got
+
+    def test_an_unmeasured_source_filestore_is_said_not_counted_silently(self):
+        got = _import(remote=_import_remote(source_filestore_kb=""))["disk space"]["detail"]
+        assert "filestore of prod not measured: its web container is not running" in got
+
+    def test_a_measured_filestore_adds_no_note(self):
+        assert "not measured" not in _import()["disk space"]["detail"]
+
+
+class TestRemotePathSyntax:
+    def test_local_facts_name_an_unusable_remote_path(self, tmp_path):
+        facts = preflight.local_facts(tmp_path, {**_cfg(), "remote_path": "/opt/mi odoo"}, env="stage")
+        assert facts["invalid_remote_path"] == "/opt/mi odoo"
+
+    def test_a_usable_remote_path_is_not_named(self, tmp_path):
+        assert (
+            preflight.local_facts(tmp_path, {**_cfg(), "remote_path": "/srv/odoo"}, env="stage")["invalid_remote_path"] == ""
+        )
+
+    def test_it_blocks_before_any_ssh(self):
+        local = _local(invalid_remote_path="/opt/x; id")
+        checks = preflight.evaluate(_cfg(), local, env="prod")
+
+        assert _by_name(checks)["remote path syntax"]["ok"] is False
+        assert [c["name"] for c in preflight.blocking(checks)] == ["remote path syntax"]
+
+    def test_an_import_with_an_unusable_destination_dir_blocks(self):
+        dest = _endpoint(dir="/opt/mi odoo/stage")
+        assert _import(dest=dest, remote=None)["remote path syntax"]["ok"] is False
+
+    def test_a_native_import_has_no_dir_to_check(self):
+        dest = _endpoint(type="native")
+        assert _import(dest=dest, source=None, remote=None)["remote path syntax"]["ok"] is True
+
+    def test_run_never_opens_ssh_with_an_unusable_remote_path(self, tmp_path, monkeypatch):
+        def no_ssh(*_a, **_k):
+            raise AssertionError("remote_facts must not run")
+
+        monkeypatch.setattr(preflight, "remote_facts", no_ssh)
+        checks = preflight.run(tmp_path, {}, {**_cfg(), "remote_path": "/"}, env="stage")
+
+        assert "remote path syntax" in [c["name"] for c in preflight.blocking(checks)]

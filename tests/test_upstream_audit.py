@@ -18,7 +18,7 @@ def _workflow():
 def test_upstream_version_is_an_explicit_numeric_base():
     """COMP-020: the integrated Rocketdoo base has one unambiguous source."""
     version = VERSION_FILE.read_text().strip()
-    assert version == "3.14.1"
+    assert version == "3.22.0"
     assert re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}(?:[a-z]+[0-9]+)?", version)
 
 

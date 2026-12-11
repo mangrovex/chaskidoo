@@ -13,9 +13,9 @@ import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from rocketdoo.core.instance import db_seed, preflight, proxy
+from rocketdoo.core.instance.config_manager import PG_PROFILES
 from rocketdoo.core.instance.deployer_docker import DockerInstanceDeployer, instance_slug
 from rocketdoo.core.instance.external_db import pgpass_line, tcp_probe_script
-from rocketdoo.core.instance.config_manager import PG_PROFILES
 from rocketdoo.core.models import InstanceConfig
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "rocketdoo" / "templates" / "instance"
@@ -406,7 +406,8 @@ def test_install_hint_uses_brew_on_macos():
 
 
 def test_local_compose_gets_platform_only_when_emulating():
-    from jinja2 import Environment as Env, FileSystemLoader as Loader
+    from jinja2 import Environment as Env
+    from jinja2 import FileSystemLoader as Loader
 
     tpl = Env(loader=Loader(str(TEMPLATES.parent))).get_template("docker-compose.yaml.jinja")
     ctx = dict(project_name="demo", restart="no", odoo_container="o", odoo_port=8069, vsc_port=8888,

@@ -26,7 +26,7 @@ producción. Funciona en Linux, macOS y WSL2, y permite:
 - desplegar instancias completas con PostgreSQL en Docker, en el VPS o en un servicio externo;
 - publicar con Nginx + Certbot o Traefik + Let's Encrypt.
 
-Chaskidoo es el fork de Manexware de [Rocketdoo](https://pypi.org/project/rocketdoo/) 3.14.1, desarrollado originalmente
+Chaskidoo es el fork de Manexware de [Rocketdoo](https://pypi.org/project/rocketdoo/) 3.22.0, desarrollado originalmente
 por Horacio Montaño / HDMSoft bajo licencia **LGPL-3.0**. El README original se conserva en
 [README_ROCKETDOO.md](README_ROCKETDOO.md) y el paquete Python interno sigue llamándose `rocketdoo` para facilitar la
 sincronización con upstream.
@@ -218,8 +218,9 @@ Archivos nuevos: `core/host_platform.py`, `core/instance/{defaults,external_db,v
 
 ## Sincronizar con upstream
 
-El commit base está etiquetado `upstream-3.14.1`. Para una versión nueva: descargar el sdist
-(`pip download rocketdoo==X --no-binary :all: --no-deps`), crear una rama desde `upstream-3.14.1`, reemplazar el código,
+La base integrada está registrada en `UPSTREAM_VERSION` y el import puro se etiqueta `upstream-X.Y.Z`. Para una versión
+nueva: descargar el sdist (`pip download rocketdoo==X --no-binary :all: --no-deps`), crear una rama desde la etiqueta
+upstream vigente, reemplazar únicamente el código procedente del sdist,
 commitear, etiquetar `upstream-X` y hacer `git rebase` de `main` sobre ella.
 
 ## Licencia

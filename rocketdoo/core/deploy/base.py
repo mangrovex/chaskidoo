@@ -4,12 +4,13 @@ Abstract base class for all deployers
 """
 
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from rich.console import Console
 
+from rocketdoo.core import history
 from rocketdoo.core.models import DeploymentResult
 
 console = Console()
@@ -23,7 +24,7 @@ class BaseDeployer(ABC):
     and implements the abstract methods.
     """
 
-    def __init__(self, target_name: str, config: Dict, project_path: Path):
+    def __init__(self, target_name: str, config: Dict, project_path: Path, deploy_config: Optional[Dict] = None):
         """
         Initialize the deployer
 
@@ -31,15 +32,28 @@ class BaseDeployer(ABC):
             target_name: Name of the target (e.g., 'vps_production')
             config: Target configuration from deploy.yaml
             project_path: Root path of the project
+            deploy_config: Whole deploy.yaml, used for sections the target does not declare
         """
         self.target_name = target_name
         self.config = config
+        self.deploy_config = deploy_config or {}
         self.project_path = Path(project_path)
-        self.addons_path = self.project_path / config.get("modules", {}).get("base_path", "addons")
         self.console = console
 
         # Deployment logs
         self.logs = []
+
+        logging_section = self._section("logging")
+        self._log_file = history.log_path(self.project_path, logging_section)
+        self._log_threshold = history.LOG_LEVELS.get(str(logging_section.get("level", "info")).lower(), 20)
+        if logging_section.get("file") and self._log_file is None:
+            self.console.print("Deploy log disabled: logging.file must be inside the project", style="yellow")
+
+    def _section(self, key: str) -> Dict:
+        """Resolve a config section: the target wins over the top level of deploy.yaml"""
+        source = self.config if key in self.config else self.deploy_config
+        value = source.get(key)
+        return value if isinstance(value, dict) else {}
 
     def log(self, message: str, level: str = "info"):
         """Log a message"""
@@ -49,6 +63,14 @@ class BaseDeployer(ABC):
         # Also print to console
         styles = {"info": "cyan", "success": "green", "warning": "yellow", "error": "red"}
         self.console.print(f"[{timestamp}] {message}", style=styles.get(level, "white"))
+
+        if self._log_file and history.LOG_LEVELS.get(level, 20) >= self._log_threshold:
+            iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            try:
+                history.append_line(self._log_file, f"{iso} {level.upper()} {self.target_name} {history.redact(message)}\n")
+            except OSError as exc:
+                self._log_file = None
+                self.console.print(f"Deploy log disabled: {exc}", style="yellow")
 
     @abstractmethod
     def validate_config(self) -> List[str]:
@@ -96,17 +118,19 @@ class BaseDeployer(ABC):
     def rollback(self) -> DeploymentResult:
         """
         Rollback in case of error
-        Default does nothing, subclasses can implement
+        Default reports that nothing can be reverted, subclasses can implement
 
         Returns:
             DeploymentResult with rollback result
         """
         self.log("Rollback not implemented for this deployer", "warning")
-        return DeploymentResult(success=True, message="No rollback needed")
+        return DeploymentResult(success=False, message="Rollback not available for this deployer")
 
     def create_backup(self, modules: List[Dict]) -> bool:
         """
         Create backup of modules before deployment
+
+        Default has no backup step; deployers that can back up override it.
 
         Args:
             modules: List of modules to backup
@@ -114,55 +138,8 @@ class BaseDeployer(ABC):
         Returns:
             True if backup was successful
         """
-        backup_config = self.config.get("backup", {})
-        if not backup_config.get("enabled", True):
-            return True
-
-        try:
-            backup_path = self.project_path / backup_config.get("path", ".rkd/deploy_backups")
-            backup_path.mkdir(parents=True, exist_ok=True)
-
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            backup_dir = backup_path / f"{self.target_name}_{timestamp}"
-            backup_dir.mkdir()
-
-            # Copy modules to backup
-            import shutil
-
-            for module in modules:
-                src = Path(module["full_path"])
-                dst = backup_dir / module["name"]
-                shutil.copytree(src, dst)
-
-            self.log(f"Backup created at: {backup_dir}", "success")
-
-            # Clean up old backups
-            self._cleanup_old_backups(backup_path, backup_config.get("keep_last", 3))
-
-            return True
-
-        except Exception as e:
-            self.log(f"Error creating backup: {e}", "error")
-            return False
-
-    def _cleanup_old_backups(self, backup_path: Path, keep_last: int):
-        """Delete old backups keeping only the last N"""
-        try:
-            backups = sorted(
-                [d for d in backup_path.iterdir() if d.is_dir() and d.name.startswith(self.target_name)],
-                key=lambda x: x.stat().st_mtime,
-                reverse=True,
-            )
-
-            # Delete old backups
-            for backup in backups[keep_last:]:
-                import shutil
-
-                shutil.rmtree(backup)
-                self.log(f"Old backup deleted: {backup.name}", "info")
-
-        except Exception as e:
-            self.log(f"Error cleaning up backups: {e}", "warning")
+        self.log("No backup step for this target type", "info")
+        return True
 
     def validate_modules(self, modules: List[Dict]) -> List[str]:
         """
@@ -175,7 +152,7 @@ class BaseDeployer(ABC):
             List of errors found
         """
         errors = []
-        validations = self.config.get("validations", {})
+        validations = self._section("validations")
 
         if not validations:
             return errors
@@ -215,9 +192,7 @@ class BaseDeployer(ABC):
 
     def execute(self, modules: List[Dict]) -> DeploymentResult:
         """
-        Execute the complete deployment
-
-        This is the main method that orchestrates the entire process
+        Execute the complete deployment and record it in the deploy history
 
         Args:
             modules: List of modules to deploy
@@ -225,6 +200,25 @@ class BaseDeployer(ABC):
         Returns:
             DeploymentResult with final result
         """
+        entry = {
+            "kind": "modules",
+            "target": self.target_name,
+            "target_type": self.config.get("type", ""),
+            "host": (self.config.get("connection") or {}).get("host", ""),
+            "modules": [m["name"] for m in modules],
+        }
+        with history.recording(self.project_path, entry):
+            result = self._execute(modules)
+            if not result.success:
+                entry["outcome"] = "failed"
+            else:
+                entry["outcome"] = "partial" if "post_deploy" in result.details else "success"
+            entry["message"] = result.message
+            if "rollback" in result.details:
+                entry["rollback"] = dict(result.details["rollback"])
+            return result
+
+    def _execute(self, modules: List[Dict]) -> DeploymentResult:
         self.console.print(f"\n🚀 Starting deployment to: {self.target_name}", style="bold blue")
         self.console.print(f"📦 Modules to deploy: {len(modules)}\n")
 
@@ -244,27 +238,34 @@ class BaseDeployer(ABC):
                 self.log(f"  ❌ {error}", "error")
             return DeploymentResult(success=False, message="Module validation failed", details={"errors": validation_errors})
 
-        # 3. Create backup
-        backup_config = self.config.get("backup", {})
-        if backup_config.get("enabled", True):
+        # 3. Pre-deploy check
+        self.log("Checking connectivity...", "info")
+        if not self.pre_deploy_check():
+            return DeploymentResult(success=False, message="Pre-deploy check failed")
+
+        # 4. Create backup
+        if self._section("backup").get("enabled", True):
             self.log("Creating backup...", "info")
             if not self.create_backup(modules):
                 return DeploymentResult(success=False, message="Backup failed")
         else:
             self.log("Backup skipped (disabled)", "info")
 
-        # 4. Pre-deploy check
-        self.log("Checking connectivity...", "info")
-        if not self.pre_deploy_check():
-            return DeploymentResult(success=False, message="Pre-deploy check failed")
-
         # 5. Deploy
         self.log("Deploying modules...", "info")
         deploy_result = self.deploy_modules(modules)
         if not deploy_result.success:
             self.log("Deployment failed, initiating rollback...", "error")
-            self.rollback()
-            return deploy_result
+            rollback_result = self.rollback()
+            self.log(f"Rollback: {rollback_result.message}", "info" if rollback_result.success else "error")
+            return DeploymentResult(
+                success=False,
+                message=f"{deploy_result.message}; rollback: {rollback_result.message}",
+                details={
+                    **deploy_result.details,
+                    "rollback": {"success": rollback_result.success, "message": rollback_result.message},
+                },
+            )
 
         # 6. Post-deploy
         self.log("Executing post-deploy actions...", "info")
@@ -273,9 +274,9 @@ class BaseDeployer(ABC):
             self.log("Post-deploy failed", "warning")
             # Don't rollback here, modules are already deployed
 
+        details = {"modules_deployed": len(modules), "logs": self.logs}
+        if not post_result.success:
+            details["post_deploy"] = {"success": False, "message": post_result.message}
+
         self.console.print("\n✅ Deployment completed successfully!", style="bold green")
-        return DeploymentResult(
-            success=True,
-            message=f"Deployment to {self.target_name} completed",
-            details={"modules_deployed": len(modules), "logs": self.logs},
-        )
+        return DeploymentResult(success=True, message=f"Deployment to {self.target_name} completed", details=details)

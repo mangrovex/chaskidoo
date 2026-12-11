@@ -26,7 +26,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
+
+from rocketdoo.core.traefik import render_override
 
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
 
@@ -507,3 +510,261 @@ class TestArgvParityAcrossCliAndGui:
         cli_normalized = [(argv, _relative_cwd(cwd, cli_dir)) for argv, cwd in cli_calls]
         gui_normalized = [(argv, _relative_cwd(cwd, gui_dir)) for argv, cwd in gui_calls]
         assert cli_normalized == gui_normalized
+
+
+# ---------------------------------------------------------------------------
+# (d) Every router names a service, in both generators (#342)
+# ---------------------------------------------------------------------------
+
+
+def _routers_and_services(doc: str) -> tuple[dict[str, str | None], set[str]]:
+    """Parse a compose document into {router: service_or_None} and {service}.
+
+    Through `yaml.safe_load` and not line by line: parsing text was how the
+    first attempt at this fix passed its own tests over a compose that `docker
+    compose` rejects. A label glued to the one before it starts with the
+    previous label's key, so a text parser silently drops it and still reports
+    a complete set of routers (#342).
+    """
+    routers: dict[str, str | None] = {}
+    services: set[str] = set()
+    for label in yaml.safe_load(doc)["services"]["web"]["labels"]:
+        if not label.startswith("traefik.http."):
+            continue
+        kind, _, tail = label[len("traefik.http.") :].partition(".")
+        name = tail.split(".", 1)[0]
+        if kind == "routers":
+            routers.setdefault(name, None)
+            if ".service=" in tail:
+                routers[name] = tail.split(".service=", 1)[1]
+        elif kind == "services":
+            services.add(name)
+    return routers, services
+
+
+INSTANCE = "instance/docker-compose.jinja"
+LOCAL = "override (local)"
+PRODUCTION = "override (production)"
+SOURCES = (INSTANCE, LOCAL, PRODUCTION)
+
+
+def _label_sources() -> dict[str, str]:
+    """The compose documents rkd writes labels into, from both generators.
+
+    INSTANCE_CONTEXT and `render` come from test_templates so this file cannot
+    drift from the snapshots -- and so the instance template is rendered with
+    the deployer's own Jinja options, which is what the VPS gets.
+    """
+    from tests.test_templates import INSTANCE_CONTEXT, render
+
+    return {
+        INSTANCE: render(INSTANCE, **INSTANCE_CONTEXT),
+        LOCAL: render_override("demo", "demo.localhost", "local"),
+        PRODUCTION: render_override("demo", "odoo.example.com", "production"),
+    }
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_every_router_declares_a_service(source):
+    """Traefik's docker provider only infers a router's service when the
+    container declares exactly one. These declare two -- Odoo on 8069 and
+    longpolling on 8072 -- so a router without `.service` is dropped whole and
+    the entrypoint answers 404 for that host. Measured against a real
+    traefik:v2.11: three of rkd's six routers were being dropped, which is why
+    `http://<domain>` returned 404 in every deploy with a domain and
+    `rkd traefik on --mode local` never routed anything at all (#342).
+
+    It holds for the HTTP redirect router too, which never reaches a backend:
+    Traefik requires the router to be complete to load it, needed or not.
+    """
+    routers, services = _routers_and_services(_label_sources()[source])
+
+    assert len(services) > 1, f"{source}: two services is the premise of this test"
+    assert routers, f"{source}: no routers parsed"
+    assert [name for name, svc in routers.items() if not svc] == []
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_every_router_names_a_service_that_exists(source):
+    """A `.service` pointing at a name nothing declares fails the same way as
+    no `.service` at all, and a typo is invisible in review."""
+    routers, services = _routers_and_services(_label_sources()[source])
+
+    assert {svc for svc in routers.values() if svc} <= services
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        (LOCAL, {"demo": "demo-svc", "demo-lp": "demo-lp-svc"}),
+        (
+            PRODUCTION,
+            {"demo-http": "demo-svc", "demo": "demo-svc", "demo-lp": "demo-lp-svc"},
+        ),
+        (
+            INSTANCE,
+            {
+                "demo-stage-http": "demo-stage-svc",
+                "demo-stage": "demo-stage-svc",
+                "demo-stage-lp": "demo-stage-lp-svc",
+            },
+        ),
+    ],
+)
+def test_each_router_points_at_the_right_service(source, expected):
+    """Which service, not just that there is one: swapping the main router for
+    the longpolling one passes every assertion above, and `UPDATE_SNAPSHOTS=1`
+    would bless it in silence."""
+    routers, _ = _routers_and_services(_label_sources()[source])
+
+    assert routers == expected
+
+
+def test_the_local_override_routes_both_ports():
+    """The regression that stayed hidden longest: in `local` mode neither
+    router declared a service, so the mode wrote its files, created the network,
+    started Traefik, restarted the project, reported success -- and served 404."""
+    routers, services = _routers_and_services(render_override("demo", "demo.localhost", "local"))
+
+    assert routers == {"demo": "demo-svc", "demo-lp": "demo-lp-svc"}
+    assert services == {"demo-svc", "demo-lp-svc"}
+
+
+class TestDockerProbesAreBounded:
+    @pytest.mark.parametrize(
+        ("probe", "verb"),
+        [
+            (core_traefik.network_exists, "inspect"),
+            (core_traefik.traefik_running, "ps"),
+            (core_traefik._create_network, "create"),
+        ],
+    )
+    def test_a_hung_daemon_reads_as_false(self, monkeypatch, probe, verb):
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen.update(kwargs)
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        assert probe() is False
+        assert seen["timeout"] == 15
+
+
+class TestComposeUpHasNoTimeout:
+    def _recorder(self, monkeypatch):
+        seen = []
+
+        def fake_run_compose(*args, **kwargs):
+            seen.append((args, kwargs))
+            return 0
+
+        monkeypatch.setattr(core_traefik, "run_compose", fake_run_compose)
+        monkeypatch.setattr(core_traefik, "network_exists", lambda: True)
+        return seen
+
+    def test_enable_runs_both_ups_without_a_timeout(self, monkeypatch, traefik_project):
+        seen = self._recorder(monkeypatch)
+
+        core_traefik.enable(traefik_project, mode="local", domain="demo.local")
+
+        assert len(seen) == 2
+        assert all(args == ("up", "-d") and "timeout" in kw and kw["timeout"] is None for args, kw in seen)
+
+    def test_disable_runs_up_without_a_timeout(self, monkeypatch, traefik_project):
+        seen = self._recorder(monkeypatch)
+        (traefik_project / "docker-compose.override.yml").write_text("services: {}\n")
+
+        assert core_traefik.disable(traefik_project) is True
+
+        assert len(seen) == 1
+        assert "timeout" in seen[0][1] and seen[0][1]["timeout"] is None
+
+
+class TestNetworkCreationIsReported:
+    def test_a_failed_creation_is_not_reported_as_created(self, monkeypatch, traefik_project):
+        monkeypatch.setattr(core_traefik, "run_compose", lambda *a, **k: 0)
+        monkeypatch.setattr(core_traefik, "network_exists", lambda: False)
+        monkeypatch.setattr(core_traefik, "_create_network", lambda: False)
+        messages = []
+
+        report = core_traefik.enable(
+            traefik_project,
+            mode="local",
+            domain="demo.local",
+            on_progress=lambda message, level: messages.append((message, level)),
+        )
+
+        assert report["network_created"] is False
+        assert ('Could not create network "traefik-public"', "warn") in messages
+
+
+class TestLongpollingFollowsWorkers:
+    @pytest.mark.parametrize(
+        ("conf", "workers"),
+        [
+            (None, 0),
+            ("[options]\n; workers = 4\n", 0),
+            ("[options]\nworkers = 2\n", 2),
+            ("[options]\nworkers = many\n", 0),
+            ("not an ini file", 0),
+        ],
+    )
+    def test_odoo_workers(self, tmp_path, conf, workers):
+        if conf is not None:
+            (tmp_path / "config").mkdir()
+            (tmp_path / "config" / "odoo.conf").write_text(conf)
+
+        assert core_traefik.odoo_workers(tmp_path) == workers
+
+    @pytest.mark.parametrize(
+        ("mode", "expected"),
+        [("local", {"demo": "demo-svc"}), ("production", {"demo-http": "demo-svc", "demo": "demo-svc"})],
+    )
+    def test_without_longpolling_there_is_no_8072_route(self, mode, expected):
+        rendered = render_override("demo", "demo.localhost", mode, longpolling=False)
+        routers, services = _routers_and_services(rendered)
+
+        assert routers == expected
+        assert services == {"demo-svc"}
+        assert "8072" not in rendered
+
+    @pytest.mark.parametrize(("workers", "routed"), [(None, False), (2, True)])
+    def test_enable_reads_workers_from_the_project(self, calls, traefik_project, workers, routed):
+        if workers is not None:
+            (traefik_project / "config").mkdir(exist_ok=True)
+            (traefik_project / "config" / "odoo.conf").write_text(f"[options]\nworkers = {workers}\n")
+        messages = []
+
+        core_traefik.enable(
+            traefik_project, mode="local", domain="demo.local", on_progress=lambda m, level="info": messages.append(m)
+        )
+
+        override = (traefik_project / "docker-compose.override.yml").read_text()
+        assert ("8072" in override) is routed
+        assert any("No workers" in m for m in messages) is not routed
+
+    def test_a_dot_in_the_project_name_does_not_split_the_router(self):
+        routers, services = _routers_and_services(render_override("mi.proyecto", "demo.localhost", "local"))
+
+        assert routers == {"mi_proyecto": "mi_proyecto-svc", "mi_proyecto-lp": "mi_proyecto-lp-svc"}
+        assert services == {"mi_proyecto-svc", "mi_proyecto-lp-svc"}
+
+    def test_a_domain_containing_the_lp_name_keeps_the_main_router(self):
+        rendered = render_override("app", "my.app-lp.local", "local", longpolling=False)
+        routers, _ = _routers_and_services(rendered)
+
+        assert routers == {"app": "app-svc"}
+        assert "routers.app.rule=Host(`my.app-lp.local`)" in rendered
+
+    def test_the_instance_deployer_uses_the_same_slug(self, tmp_path):
+        from rocketdoo.core.instance import deployer_docker
+        from tests.test_instance_seed import _docker_cfg
+
+        project = tmp_path / "mi.proyecto"
+        project.mkdir()
+        deployer = deployer_docker.DockerInstanceDeployer("stage", _docker_cfg(), project)
+
+        assert deployer.slug == core_traefik.router_slug(deployer.project_name)
+        assert "." not in deployer.slug

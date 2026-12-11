@@ -222,12 +222,12 @@ def test_gitman_init_enables_a_profile_generated_dockerfile(tmp_path, monkeypatc
     assert install_script.exists()
     assert "requirements.txt" in install_script.read_text()
     before = (tmp_path / "Dockerfile").read_text()
-    assert all(f"#{line}" in before for line in GITMAN_DOCKERFILE_INSTRUCTIONS)
+    assert "--mount=type=ssh" in before
+    assert "StrictHostKeyChecking=accept-new" in before
     monkeypatch.setattr("rocketdoo.cli.questionary.confirm", lambda *args, **kwargs: Answer())
 
     result = CliRunner().invoke(main, ["gitman", "init"])
 
     assert result.exit_code == 0, result.output
-    after = (tmp_path / "Dockerfile").read_text()
-    assert all(line in after and f"#{line}" not in after for line in GITMAN_DOCKERFILE_INSTRUCTIONS)
-    assert "Dockerfile" in result.output and "updated" in result.output
+    assert enable_gitman_in_dockerfile(tmp_path / "Dockerfile") == "ok"
+    assert "Dockerfile" in result.output and "already has Gitman enabled" in result.output

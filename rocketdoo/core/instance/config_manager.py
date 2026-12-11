@@ -4,6 +4,7 @@ Manages .rkd/instance.yaml for stage/prod deployments
 """
 
 import copy
+import posixpath
 import re
 import secrets
 import string
@@ -13,7 +14,7 @@ import questionary
 import yaml
 from questionary import Style
 from rich.console import Console
-from rich.prompt import Confirm, Prompt
+from rich.prompt import Confirm, IntPrompt, Prompt
 
 from rocketdoo.core.models import InstanceConfig
 from rocketdoo.core.models.instance import NATIVE_ADDONS_PATH
@@ -41,6 +42,15 @@ CONFIG_FILE = ".rkd/instance.yaml"
 
 # The file `rkd init` writes; the wizard proposes it and the pre-flight falls back to it.
 DEFAULT_GITMAN_FILE = "gitman.yaml"
+# The project's own Python dependencies: what its modules declare under
+# external_dependencies. Not the same as install_dependencies.sh, which the
+# `scripts:` of each gitman source run with `cd` inside the cloned repo and so
+# only ever sees that repo's file (#336).
+REQUIREMENTS_FILE = "requirements.txt"
+# Where the file lands on the side that installs it: inside the image for the
+# Docker path, on the host for the native one. The instance template gets it
+# through the render context so the two cannot drift apart.
+REQUIREMENTS_TARGET = "/opt/odoo/requirements.txt"
 
 PG_PROFILES: dict[str, dict] = {
     "small": {
@@ -89,6 +99,45 @@ DEBIAN_PG_SHARED_BUFFERS = "128MB"
 # Cron threads in both odoo.conf files, and in the pre-flight's memory sum.
 CRON_THREADS = 1
 
+# Odoo's own defaults are 60/120 seconds and 2**16 requests. rkd has always
+# emitted 8192 on the Docker path and nothing at all on the native one, so the
+# native conf fell back to Odoo's. These are now the single answer for both.
+TIME_LIMITS = {"limit_time_cpu": 60, "limit_time_real": 120, "limit_request": 8192}
+
+# The order the wizard asks them in, and the keys `resources` accepts.
+RESOURCE_KEYS = (
+    "workers",
+    "max_cron_threads",
+    "limit_memory_soft",
+    "limit_memory_hard",
+    "limit_time_cpu",
+    "limit_time_real",
+    "limit_request",
+)
+
+
+def resources_for(env: str, cfg: dict) -> dict:
+    """The seven tuning values this environment's `odoo.conf` is written with.
+
+    The defaults come from the environment name, as they always did; whatever
+    `resources` names overrides them, and what it leaves out keeps the default.
+    Both deployers and the pre-flight read this, so the conf that gets written
+    and the memory the pre-flight adds up can never be two different answers.
+    """
+    mem = MEMORY_BY_ENV.get(env, MEMORY_BY_ENV["stage"])
+    values = {
+        "workers": WORKERS_BY_ENV.get(env, WORKERS_BY_ENV["stage"]),
+        "max_cron_threads": CRON_THREADS,
+        "limit_memory_soft": mem["soft"],
+        "limit_memory_hard": mem["hard"],
+        **TIME_LIMITS,
+    }
+    configured = cfg.get("resources") or {}
+    # Only the seven, so the return value is what the docstring says even if a
+    # caller hands over a dict that never went through the model.
+    values.update({k: v for k, v in configured.items() if k in RESOURCE_KEYS and v is not None})
+    return values
+
 
 def _select(question: str, labels: dict, options: tuple, default: str) -> str:
     choices = [questionary.Choice(labels[o], value=o) for o in options]
@@ -131,6 +180,25 @@ DB_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}")
 def invalid_identifiers(*names: str) -> list[str]:
     """The given names that PostgreSQL could not take as a plain identifier."""
     return [name for name in names if not DB_IDENTIFIER.fullmatch(name)]
+
+
+# remote_path is interpolated unquoted into remote shell commands. Restricting
+# it to an absolute path without spaces or shell metacharacters is what makes
+# that safe; the filesystem root is refused because deploys chown and rsync
+# --delete into it.
+REMOTE_PATH = re.compile(r"/[A-Za-z0-9._@+:/-]*")
+REMOTE_PATH_HINT = "An absolute path below / of letters, digits and . _ - / @ + :, without spaces."
+
+
+def invalid_remote_path(path: str) -> bool:
+    """Whether a remote_path could not be used unquoted in a remote command."""
+    return not REMOTE_PATH.fullmatch(path or "") or posixpath.normpath(path) in ("/", "//")
+
+
+def major_version(value) -> int:
+    """The leading integer of a version string such as `17.0`; 0 when there is none."""
+    match = re.match(r"\d+", str(value or ""))
+    return int(match.group()) if match else 0
 
 
 def merge_environments(existing: dict, updates: dict) -> dict:
@@ -243,7 +311,7 @@ class InstanceConfigManager:
                     ).ask()
                 dep_type = new_type
             console.print(f"\n[bold cyan]── {env.upper()} environment ──[/bold cyan]")
-            updates[env] = {**known.get(env, {}), **self._wizard_env(env, dep_type)}
+            updates[env] = {**known.get(env, {}), **self._wizard_env(env, dep_type, known.get(env))}
 
         config = merge_environments(existing, updates)
         self.save(config)
@@ -267,7 +335,41 @@ class InstanceConfigManager:
         ]
         return questionary.select(f"Database for {env}:", choices=choices, default=choices[0], style=_custom_style).ask() or ""
 
-    def _wizard_env(self, env: str, dep_type: str) -> dict:
+    @staticmethod
+    def _wizard_resources(env: str, current: dict) -> dict:
+        """The performance block of this environment's odoo.conf.
+
+        One question first, defaulting to no: the values rkd derives from the
+        environment name fit a small VPS and most projects never need to touch
+        them. Saying yes shows each one with the effective value as its default,
+        so answering through leaves the configuration unchanged.
+        """
+        defaults = resources_for(env, {"resources": current})
+        console.print(
+            f"\n[dim]Performance: {defaults['workers']} workers, "
+            f"{defaults['limit_memory_soft'] // 1024 // 1024} MiB soft limit, "
+            f"{defaults['limit_time_real']}s request limit.[/dim]"
+        )
+        # Not bool(current): load() materialises the seven keys as null for
+        # every environment, so that was True for any existing one -- seven
+        # prompts nobody asked for, and the defaults pinned into the file.
+        tuned = any(value is not None for value in current.values())
+        if not Confirm.ask("Tune Odoo's performance settings for this server?", default=tuned):
+            # Not {}: an environment that had values and now declines keeps
+            # them, the same way every other answered-through question does.
+            return dict(current)
+
+        console.print(
+            "[dim]Memory limits are per worker, in bytes. Time limits are seconds; Odoo's own\n"
+            "defaults (60/120) cut a large import or a heavy report in half.[/dim]"
+        )
+        # IntPrompt and not Prompt: it re-asks on a typo instead of accepting it,
+        # and there is no conversion left to get wrong. Neither returns None on
+        # Ctrl-C -- it raises, and instance_cli catches it before anything is
+        # written.
+        return {key: IntPrompt.ask(f"  {key}", default=defaults[key]) for key in RESOURCE_KEYS}
+
+    def _wizard_env(self, env: str, dep_type: str, known: dict | None = None) -> dict:
         docker = dep_type == "docker"
         project = get_project_info(self.project_path)
 
@@ -363,7 +465,8 @@ class InstanceConfigManager:
             # The role is created by whoever administers the server; its
             # password goes to the gitignored secret store, never to instance.yaml.
             from .external_db import external_password_var
-            from .secrets_store import PG_PASS, save as save_secret
+            from .secrets_store import PG_PASS
+            from .secrets_store import save as save_secret
 
             pg_password = Prompt.ask(
                 f"Password of role {db_user} (empty: read ${external_password_var(env)} at deploy time)",
@@ -426,10 +529,15 @@ class InstanceConfigManager:
                 style=_custom_style,
             ).ask()
 
-        if docker:
-            remote_path = Prompt.ask("Remote base path", default=f"/opt/odoo-{env}")
-        else:
-            remote_path = Prompt.ask("Remote addons path", default=NATIVE_ADDONS_PATH)
+        resources = self._wizard_resources(env, (known or {}).get("resources") or {})
+
+        label, default = ("Remote base path", f"/opt/odoo-{env}") if docker else ("Remote addons path", NATIVE_ADDONS_PATH)
+        while True:
+            remote_path = Prompt.ask(label, default=default)
+            if not invalid_remote_path(remote_path):
+                break
+            console.print(f"[red]Not a usable remote path: {remote_path!r}[/red]")
+            console.print(f"[dim]{REMOTE_PATH_HINT}[/dim]")
 
         vps_cfg: dict = {"host": host, "port": port, "user": user, "auth_method": auth_method}
         if auth_method == "ssh_key":
@@ -449,6 +557,7 @@ class InstanceConfigManager:
             "enterprise_source": enterprise_source,
             "use_gitman": use_gitman,
             "gitman_config": gitman_config,
+            "resources": resources,
             "remote_path": remote_path,
         }
         if docker:
