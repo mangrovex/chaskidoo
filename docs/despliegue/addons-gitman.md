@@ -57,7 +57,7 @@ con `chk init --profile`:
 
 ```dockerfile
 COPY ./gitman.yaml /usr/lib/python3/dist-packages/odoo/
-RUN gitman install -r /usr/lib/python3/dist-packages/odoo/
+RUN --mount=type=ssh GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new" gitman install -r /usr/lib/python3/dist-packages/odoo/
 ```
 
 La operación es idempotente: si ya están activas no las duplica ni reescribe el archivo. Si el Dockerfile fue sustituido
@@ -70,6 +70,11 @@ Después descarga los repositorios reconstruyendo la imagen:
 chk build --rebuild
 chk up
 ```
+
+Los proyectos creados con `chk init --profile` incluyen también `install_dependencies.sh`, que el Dockerfile copia
+antes de ejecutar Gitman. Si un proyecto generado con Chaskidoo 0.1.2 o anterior falla con
+`COPY ./install_dependencies.sh: file not found`, vuelve a ejecutar la inicialización con una versión corregida o copia
+temporalmente ese archivo desde la plantilla de Chaskidoo a la raíz del proyecto.
 
 Verifica dentro del contenedor:
 
@@ -136,8 +141,15 @@ ssh-add -l
 ssh -T git@github.com
 ```
 
-Ejecuta el despliegue desde esa misma sesión. Chaskidoo detecta la URL SSH y reenvía el agente durante la construcción
-con BuildKit; la llave privada no se copia ni se guarda en la imagen o en el VPS.
+Ejecuta `chk up`, `chk build` o el despliegue desde esa misma sesión. Chaskidoo detecta la URL SSH. En local,
+`chk up` hace primero `docker compose build --ssh default`; `chk build` pasa el mismo agente al build directo o de
+Compose. En stage/prod, `chk instance deploy` lo reenvía durante la construcción remota. Todos usan BuildKit y la llave
+privada no se copia ni se guarda en el contexto, la imagen o el VPS.
+
+Si aparece `SSH_AUTH_SOCK is not set`, el repositorio está configurado correctamente como SSH, pero el proceso actual
+no tiene un agente disponible. Inícialo, carga la llave con `ssh-add` y ejecuta nuevamente el comando desde esa misma
+terminal. Chaskidoo no solicita usuario y contraseña durante el build porque Docker no ofrece una entrada interactiva
+segura para esas credenciales.
 
 !!! danger "No incluyas credenciales en el repositorio"
     No escribas tokens en la URL, no copies llaves privadas al proyecto y no las agregues al Dockerfile. Para CI utiliza

@@ -11,6 +11,7 @@ from click.testing import CliRunner
 
 from rocketdoo.core.gitman_config import (
     GITMAN_DOCKERFILE_INSTRUCTIONS,
+    LEGACY_GITMAN_RUN_INSTRUCTION,
     enable_gitman_in_dockerfile,
     gitman_has_scripts,
     gitman_module_paths,
@@ -191,8 +192,21 @@ def test_a_custom_dockerfile_is_not_partially_rewritten(tmp_path):
     assert dockerfile.read_text() == content
 
 
+def test_upgrades_the_legacy_managed_run_instruction(tmp_path):
+    """COMP-016: an older generated Dockerfile gains the ephemeral SSH mount."""
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text(
+        f"FROM odoo:19.0\n#{GITMAN_DOCKERFILE_INSTRUCTIONS[0]}\n#{LEGACY_GITMAN_RUN_INSTRUCTION}\n"
+    )
+
+    assert enable_gitman_in_dockerfile(dockerfile) == "updated"
+    assert dockerfile.read_text() == (
+        f"FROM odoo:19.0\n{GITMAN_DOCKERFILE_INSTRUCTIONS[0]}\n{GITMAN_DOCKERFILE_INSTRUCTIONS[1]}\n"
+    )
+
+
 def test_gitman_init_enables_a_profile_generated_dockerfile(tmp_path, monkeypatch):
-    """COMP-012: the real command repairs the limitation of `init --profile`."""
+    """COMP-012/015: profile projects carry Gitman wiring and its script."""
     from rocketdoo.cli import main
     from rocketdoo.init_project import init_from_profile
     from rocketdoo.scaffold import scaffold_project
@@ -204,6 +218,9 @@ def test_gitman_init_enables_a_profile_generated_dockerfile(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
     scaffold_project()
     init_from_profile("odoo18-ce", project_name="demo")
+    install_script = tmp_path / "install_dependencies.sh"
+    assert install_script.exists()
+    assert "requirements.txt" in install_script.read_text()
     before = (tmp_path / "Dockerfile").read_text()
     assert all(f"#{line}" in before for line in GITMAN_DOCKERFILE_INSTRUCTIONS)
     monkeypatch.setattr("rocketdoo.cli.questionary.confirm", lambda *args, **kwargs: Answer())

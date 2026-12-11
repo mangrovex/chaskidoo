@@ -8,8 +8,10 @@ from rocketdoo.core.odoo_conf import read_addons_path, write_addons_path
 
 GITMAN_DOCKERFILE_INSTRUCTIONS = (
     "COPY ./gitman.yaml /usr/lib/python3/dist-packages/odoo/",
-    "RUN gitman install -r /usr/lib/python3/dist-packages/odoo/",
+    'RUN --mount=type=ssh GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new" '
+    "gitman install -r /usr/lib/python3/dist-packages/odoo/",
 )
+LEGACY_GITMAN_RUN_INSTRUCTION = "RUN gitman install -r /usr/lib/python3/dist-packages/odoo/"
 
 
 def enable_gitman_in_dockerfile(dockerfile_path):
@@ -27,12 +29,20 @@ def enable_gitman_in_dockerfile(dockerfile_path):
 
     lines = original.splitlines(keepends=True)
     bodies = [line.rstrip(b"\r\n") for line in lines]
-    encoded = [instruction.encode() for instruction in GITMAN_DOCKERFILE_INSTRUCTIONS]
-    if any(active not in bodies and b"#" + active not in bodies for active in encoded):
+    copy_instruction, run_instruction = (instruction.encode() for instruction in GITMAN_DOCKERFILE_INSTRUCTIONS)
+    copy_forms = (copy_instruction, b"#" + copy_instruction)
+    legacy_run = LEGACY_GITMAN_RUN_INSTRUCTION.encode()
+    run_forms = (run_instruction, b"#" + run_instruction, legacy_run, b"#" + legacy_run)
+    if not any(form in bodies for form in copy_forms) or not any(form in bodies for form in run_forms):
         return "missing"
 
     changed = False
-    replacements = {b"#" + active: active for active in encoded}
+    replacements = {
+        b"#" + copy_instruction: copy_instruction,
+        b"#" + run_instruction: run_instruction,
+        legacy_run: run_instruction,
+        b"#" + legacy_run: run_instruction,
+    }
     for index, line in enumerate(lines):
         body = line.rstrip(b"\r\n")
         if body in replacements:

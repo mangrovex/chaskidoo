@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 
 import click
@@ -418,6 +419,8 @@ def generate_project(
 
     render_template(TEMPLATES_DIR, "Dockerfile.jinja", "Dockerfile", **context)
     render_template(TEMPLATES_DIR, "docker-compose.yaml.jinja", "docker-compose.yaml", **context)
+    shutil.copy2(Path(TEMPLATES_DIR) / "install_dependencies.sh", Path.cwd() / "install_dependencies.sh")
+    click.echo(f"✅ File generated: {Path.cwd() / 'install_dependencies.sh'}")
 
     # Generate config/odoo.conf from templates/config/odoo.conf.jinja
     conf_template = "odoo.conf.jinja"

@@ -66,6 +66,33 @@ class TestUp:
         assert result.exit_code == 0
         assert calls == [{"argv": ["docker", "compose", "up", "-d"], "cwd": None, "redirected": False, "check": False}]
 
+    def test_private_gitman_builds_with_the_ssh_agent_first(self, calls, tmp_path, monkeypatch):
+        """COMP-016: up builds through BuildKit before starting services."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/test-agent.sock")
+        (tmp_path / "gitman.yaml").write_text(
+            "sources:\n  - repo: git@github.com:acme/private-addons.git\n    rev: '19.0'\n"
+        )
+
+        result = CliRunner().invoke(docker_cli.up, ["-d"])
+
+        assert result.exit_code == 0, result.output
+        assert [call["argv"] for call in calls] == [
+            ["docker", "compose", "build", "--ssh", "default"],
+            ["docker", "compose", "up", "-d"],
+        ]
+
+    def test_public_gitman_does_not_require_an_agent_or_prebuild(self, calls, tmp_path, monkeypatch):
+        """COMP-019: public HTTPS repositories preserve the normal up flow."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+        (tmp_path / "gitman.yaml").write_text("sources:\n  - repo: https://github.com/OCA/web.git\n")
+
+        result = CliRunner().invoke(docker_cli.up, ["-d"])
+
+        assert result.exit_code == 0, result.output
+        assert [call["argv"] for call in calls] == [["docker", "compose", "up", "-d"]]
+
 
 class TestRestart:
     def test_plain(self, calls, project_dir):
@@ -189,6 +216,55 @@ class TestBuild:
                 "check": True,
             }
         ]
+
+    def test_private_plain_build_forwards_the_agent_and_enables_buildkit(self, tmp_path, monkeypatch):
+        """COMP-017: direct builds receive the agent without copying a key."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/test-agent.sock")
+        (tmp_path / "gitman.yaml").write_text("sources:\n  - repo: git@github.com:acme/private.git\n")
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen.update(argv=list(cmd), env=kwargs.get("env"), check=kwargs.get("check"))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(docker_cli, "ensure_docker_installed", lambda: None)
+        monkeypatch.setattr(docker_cli.subprocess, "run", fake_run)
+
+        result = CliRunner().invoke(docker_cli.build, [])
+
+        assert result.exit_code == 0, result.output
+        assert seen["argv"] == ["docker", "build", "--ssh", "default", "."]
+        assert seen["env"]["DOCKER_BUILDKIT"] == "1"
+        assert seen["env"]["SSH_AUTH_SOCK"] == "/tmp/test-agent.sock"
+        assert seen["check"] is True
+
+    def test_private_rebuild_builds_with_ssh_then_starts(self, calls, tmp_path, monkeypatch):
+        """COMP-017: compose rebuild separates build from container startup."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/test-agent.sock")
+        (tmp_path / "gitman.yaml").write_text("sources:\n  - repo: ssh://git@github.com/acme/private.git\n")
+
+        result = CliRunner().invoke(docker_cli.build, ["--rebuild"])
+
+        assert result.exit_code == 0, result.output
+        assert [call["argv"] for call in calls] == [
+            ["docker", "compose", "build", "--ssh", "default"],
+            ["docker", "compose", "up", "-d"],
+        ]
+
+    def test_private_build_without_agent_fails_before_docker(self, calls, tmp_path, monkeypatch):
+        """COMP-018: missing SSH_AUTH_SOCK produces an actionable failure."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+        (tmp_path / "gitman.yaml").write_text("sources:\n  - repo: git@github.com:acme/private.git\n")
+
+        result = CliRunner().invoke(docker_cli.build, [])
+
+        assert result.exit_code == 1
+        assert calls == []
+        assert "SSH_AUTH_SOCK" in result.output
+        assert "ssh-add" in result.output
 
 
 class TestStdioInheritance:

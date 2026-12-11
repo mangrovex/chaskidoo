@@ -30,7 +30,7 @@ def compose_path(base: Path | None = None) -> Path | None:
     return None
 
 
-def run_compose(*args: str, cwd: Path | None = None, check: bool = False) -> int:
+def run_compose(*args: str, cwd: Path | None = None, check: bool = False, env: dict | None = None) -> int:
     """Run `docker compose <args>`, inheriting stdio, and return its exit code.
 
     `check=True` raises `CalledProcessError` on a non-zero exit instead of
@@ -42,7 +42,12 @@ def run_compose(*args: str, cwd: Path | None = None, check: bool = False) -> int
     that always passes `cwd` explicitly (RF1.1) does not observe a type
     change depending on whether the value happens to equal the process cwd.
     """
-    result = subprocess.run(["docker", "compose", *args], cwd=Path(cwd) if cwd else Path.cwd(), check=check)
+    result = subprocess.run(
+        ["docker", "compose", *args],
+        cwd=Path(cwd) if cwd else Path.cwd(),
+        check=check,
+        env=env if env is not None else None,
+    )
     return result.returncode
 
 

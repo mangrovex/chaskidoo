@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -6,6 +7,29 @@ import click
 
 from rocketdoo.core.addons_path import ensure_addons_path
 from rocketdoo.core.compose import docker_available, run_compose
+from rocketdoo.core.gitman_config import gitman_ssh_hosts
+
+
+def _private_gitman_hosts(root: Path | None = None) -> list[str]:
+    return gitman_ssh_hosts((root or Path.cwd()) / "gitman.yaml")
+
+
+def _ssh_build_environment() -> dict:
+    if not os.environ.get("SSH_AUTH_SOCK"):
+        raise click.ClickException(
+            "gitman.yaml contains an SSH repository, but SSH_AUTH_SOCK is not set. "
+            "Start an agent with eval \"$(ssh-agent -s)\", load a read-only key with ssh-add, and retry."
+        )
+    return {**os.environ, "DOCKER_BUILDKIT": "1"}
+
+
+def _build_private_gitman_with_compose() -> bool:
+    hosts = _private_gitman_hosts()
+    if not hosts:
+        return False
+    click.echo(f"🔐 Building with SSH agent for: {', '.join(hosts)}")
+    run_compose("build", "--ssh", "default", check=True, env=_ssh_build_environment())
+    return True
 
 
 def sync_addons_path():
@@ -44,11 +68,12 @@ def up(detached, extra_args):
     """Equivalent to: docker compose up"""
     ensure_docker_installed()
     sync_addons_path()
+    private_build = _build_private_gitman_with_compose()
     args = ["up"]
     if detached:
         args.append("-d")
     if extra_args:
-        args.extend(extra_args)
+        args.extend(arg for arg in extra_args if not (private_build and arg == "--build"))
     run_compose(*args)
 
 
@@ -165,13 +190,25 @@ def build(tag, rebuild):
 
     if rebuild:
         sync_addons_path()
-        args = ["up", "-d", "--build"]
         click.echo("🔄 Rebuilding and restarting containers...")
-        click.echo(f"🚀 Executing: docker compose {' '.join(args)}")
-        run_compose(*args, check=True)
+        if _build_private_gitman_with_compose():
+            args = ["up", "-d"]
+            click.echo(f"🚀 Executing: docker compose {' '.join(args)}")
+            run_compose(*args, check=True)
+        else:
+            args = ["up", "-d", "--build"]
+            click.echo(f"🚀 Executing: docker compose {' '.join(args)}")
+            run_compose(*args, check=True)
     else:
         # Standard docker build
         command = ["docker", "build"]
+        env = None
+
+        hosts = _private_gitman_hosts()
+        if hosts:
+            click.echo(f"🔐 Building with SSH agent for: {', '.join(hosts)}")
+            command.extend(["--ssh", "default"])
+            env = _ssh_build_environment()
 
         if tag:
             command.extend(["-t", tag])
@@ -180,4 +217,4 @@ def build(tag, rebuild):
 
         click.echo("🔨 Building Docker image...")
         click.echo(f"🚀 Executing: {' '.join(command)}")
-        subprocess.run(command, check=True)
+        subprocess.run(command, check=True, env=env)
