@@ -5,13 +5,13 @@
 # Chaskidoo
 
 [![PyPI](https://img.shields.io/badge/PyPI-chaskidoo-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/chaskidoo/)
-[![Version](https://img.shields.io/pypi/v/chaskidoo?label=version)](https://github.com/mangrovex/chaskidoo/tree/v0.1.1)
+[![Version](https://img.shields.io/pypi/v/chaskidoo?label=version)](https://github.com/mangrovex/chaskidoo/releases/tag/v0.1.0)
 [![Python](https://img.shields.io/pypi/pyversions/chaskidoo?logo=python&logoColor=white)](https://pypi.org/project/chaskidoo/)
 [![License](https://img.shields.io/pypi/l/chaskidoo)](LICENSE)
 
 📖 Documentación: **https://mangrovex.github.io/chaskidoo/**
 
-📦 Versión actual: **[v0.1.1](https://github.com/mangrovex/chaskidoo/tree/v0.1.1)**
+📦 Release actual: **[v0.1.0](https://github.com/mangrovex/chaskidoo/releases/tag/v0.1.0)**
 
 **Chaskidoo** es un framework de línea de comandos para crear, operar y desplegar entornos de **Odoo 15 a 20**,
 Community o Enterprise, con Docker. No necesitas clonar una plantilla: instala la herramienta, crea un directorio y deja

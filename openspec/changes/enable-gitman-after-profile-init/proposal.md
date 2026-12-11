@@ -32,5 +32,5 @@ Sí. El comando `chk gitman init` promete preparar repositorios externos y debe 
 
 ## Impacto
 
-- `rocketdoo/core/gitman_config.py`, `rocketdoo/cli.py`, pruebas, documentación Gitman y versión 0.1.2.
+- `rocketdoo/core/gitman_config.py`, `rocketdoo/cli.py`, pruebas y documentación Gitman.
 - Sin dependencias nuevas ni cambios de licencia.
