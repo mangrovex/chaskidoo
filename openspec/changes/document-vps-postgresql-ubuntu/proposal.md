@@ -16,6 +16,8 @@ contenedor alcance el servicio.
 - Añadir la instalación manual mediante los repositorios de Ubuntu o PGDG.
 - Explicar `listen_addresses`, `pg_hba.conf`, UFW, el rol y las verificaciones.
 - Mostrar el equivalente generado en Compose y aclarar que el Dockerfile estándar no cambia.
+- Diferenciar el PostgreSQL local que siempre crea `chk init` del modo sugerido para stage/prod mediante
+  `--db-mode` y confirmado en `chk instance init`.
 
 ## Fuera de alcance
 
@@ -30,5 +32,5 @@ contenedor alcance el servicio.
 
 ## Impacto
 
-- `docs/despliegue/postgresql.md`.
+- `docs/despliegue/postgresql.md`, `docs/primeros-pasos.md` y `docs/comandos.md`.
 - Sin cambios de código, dependencias ni plantillas.

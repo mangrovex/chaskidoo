@@ -1,7 +1,25 @@
 # PostgreSQL
 
-Cada entorno elige dónde corre su base de datos con `db_mode`. Se pregunta en `chk init` (valor por defecto) y en
-`chk instance init` (por entorno).
+El entorno local creado por `chk init` **siempre ejecuta PostgreSQL en Docker**. La opción `--db-mode` no cambia ese
+Compose local: únicamente guarda el valor que `chk instance init` propondrá después para los entornos de despliegue
+stage y prod.
+
+```bash
+chk init --profile odoo19-ee --db-mode vps --proxy nginx
+chk up                                      # local: Odoo + PostgreSQL en Docker
+chk instance init                           # stage/prod: propone PostgreSQL en el VPS
+```
+
+`chk init` guarda la elección en `.rkd/instance_defaults.yaml`. Durante `chk instance init` puedes confirmarla o elegir
+otro modo para cada entorno; el valor efectivo del despliegue queda en `.rkd/instance.yaml`.
+
+| Archivo | Alcance | Efecto de `db_mode: vps` |
+|---|---|---|
+| `docker-compose.yaml` | Desarrollo local | Ninguno: conserva el servicio `db` con PostgreSQL |
+| `.rkd/instance_defaults.yaml` | Valores sugeridos | Hace que `chk instance init` proponga `vps` |
+| `.rkd/instance.yaml` | Stage y producción | Hace que `chk instance deploy` instale PostgreSQL en el VPS |
+
+En stage y prod, cada entorno elige dónde corre su base de datos con `db_mode`:
 
 | `db_mode` | Dónde | Quién lo administra |
 |---|---|---|
@@ -22,7 +40,8 @@ mismo servidor.
 
 ### Configuración recomendada con Chaskidoo
 
-Configura cada entorno en `.rkd/instance.yaml`:
+Primero ejecuta `chk instance init` y confirma **En el VPS** para el entorno correspondiente. El asistente escribe una
+configuración como esta en `.rkd/instance.yaml`:
 
 ```yaml
 environments:

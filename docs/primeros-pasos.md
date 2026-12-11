@@ -16,7 +16,9 @@ El asistente pregunta:
     - ¿PostgreSQL en Docker, en el VPS o externo?
     - ¿Traefik o Nginx como proxy?
 
-Las respuestas del punto 4 se guardan en `.rkd/instance_defaults.yaml` y se proponen después en `chk instance init`.
+El proyecto local generado por `chk init` siempre contiene Odoo y PostgreSQL en Docker. Las respuestas del punto 4 no
+modifican ese Compose local: se guardan en `.rkd/instance_defaults.yaml` y se proponen después en `chk instance init`
+para stage y producción.
 
 Sin preguntas, a partir de un perfil:
 
@@ -24,6 +26,17 @@ Sin preguntas, a partir de un perfil:
 chk profiles list
 chk init --profile odoo19-ee --db-mode vps --proxy nginx
 ```
+
+En ese ejemplo, `--db-mode vps` significa «proponer PostgreSQL en el VPS al configurar stage/prod», no «quitar
+PostgreSQL del Docker local». El flujo completo es:
+
+```bash
+chk up                    # desarrollo local: PostgreSQL en Docker
+chk instance init         # confirma db_mode por cada entorno stage/prod
+chk instance deploy --env stage
+```
+
+La decisión definitiva de cada despliegue se guarda en `.rkd/instance.yaml`.
 
 ## Levantar el entorno
 

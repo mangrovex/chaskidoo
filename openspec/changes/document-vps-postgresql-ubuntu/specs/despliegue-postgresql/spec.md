@@ -25,3 +25,15 @@ si el Dockerfile necesita cambios.
 - **THEN** la guía utiliza `host.docker.internal:host-gateway`
 - **AND** documenta el secreto `pgpass` sin incluir credenciales reales
 - **AND** indica que la imagen oficial de Odoo no requiere cambios en el Dockerfile
+
+### Requirement: Separación entre PostgreSQL local y de despliegue
+
+La documentación MUST aclarar que `chk init` siempre genera PostgreSQL en Docker para el desarrollo local y que
+`--db-mode` solo establece el valor sugerido que `chk instance init` permite confirmar para stage y producción.
+
+#### Scenario: COMP-008 Inicializar local y configurar PostgreSQL del VPS
+
+- **WHEN** una persona ejecuta `chk init --profile odoo19-ee --db-mode vps`
+- **THEN** la guía indica que el Compose local conserva el servicio PostgreSQL en Docker
+- **AND** explica que la preferencia `vps` se guarda en `.rkd/instance_defaults.yaml`
+- **AND** requiere confirmarla por entorno mediante `chk instance init` para escribir `.rkd/instance.yaml`

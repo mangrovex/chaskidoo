@@ -21,7 +21,7 @@
 | `chk gui` | Interfaz web local |
 | `chk help` | Ayuda detallada de un comando |
 | `chk info` | Información del proyecto actual |
-| `chk init` | Crea el proyecto (interactivo o con `--profile`; opciones `--db-mode`, `--proxy`) |
+| `chk init` | Crea el proyecto local con PostgreSQL en Docker; `--db-mode` y `--proxy` solo guardan valores sugeridos para stage/prod |
 | `chk logs` | Logs de Odoo |
 | `chk mail` | Mailpit para correo de pruebas |
 | `chk pack` | Empaqueta el entorno para compartirlo |
@@ -39,7 +39,7 @@
 
 | Comando | Qué hace |
 |---|---|
-| `chk instance init` | Asistente de entornos; escribe `.rkd/instance.yaml` |
+| `chk instance init` | Configura stage/prod, permite confirmar `db_mode` por entorno y escribe `.rkd/instance.yaml` |
 | `chk instance deploy --env stage\|prod` | Despliega; `--dry-run` solo verifica y genera |
 | `chk instance nginx --env …` | Nginx + certbot en el VPS (`--force`, `--no-certbot`, `--email`) |
 | `chk instance traefik --env …` | Traefik en el VPS |
