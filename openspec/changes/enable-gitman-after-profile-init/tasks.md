@@ -7,5 +7,5 @@
 - [x] 3.2 Añadir prueba del comando en un proyecto creado con `--profile`.
 - [x] 4.1 Actualizar la guía Gitman para retirar la activación manual.
 - [x] 5.1 Ejecutar pruebas dirigidas y validación documental estricta.
-- [ ] 6.1 Construir y verificar los artefactos de la versión 0.1.2.
-- [ ] 6.2 Publicar 0.1.2 en TestPyPI y PyPI mediante Trusted Publishing.
+- [x] 6.1 Construir y verificar los artefactos de la versión 0.1.2.
+- [x] 6.2 Publicar 0.1.2 en TestPyPI y PyPI mediante Trusted Publishing.
