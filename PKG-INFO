@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: rocketdoo
-Version: 3.14.1
+Version: 3.22.0
 Summary: Framework for creating Odoo development environments with Docker and custom templates.
 Author-email: Horacio Montaño <horaciomontano@hdmsoft.com.ar>
 License: GNU LESSER GENERAL PUBLIC LICENSE
@@ -62,9 +62,9 @@ License: GNU LESSER GENERAL PUBLIC LICENSE
         <div RKD as ROCKETDOO V3=""></div>
         
         Licencia: LGPL-3.0+
-        Versión: "3.14.1"
+        Versión: "3.22.0"
         Autor: Horacio Montaño
-        Fecha: 22/11/2026
+        Fecha: 11/12/2026
         Descripción: Framework to development Odoo
 Requires-Python: >=3.10
 Description-Content-Type: text/markdown
@@ -97,7 +97,7 @@ Odoo Development Framework
    - "Horacio Montaño"
 
 ## Version: 
-   - "3.14.1"
+   - "3.22.0"
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -526,6 +526,7 @@ rkd instance traefik --env stage     # Install Traefik on that VPS (once per hos
 rkd instance deploy --env stage      # Deploy to staging environment
 rkd instance deploy --env prod       # Deploy to production environment
 rkd instance deploy --env stage --dry-run  # Pre-flight checks + preview; writes nothing
+rkd instance import-db --env stage --from-env prod  # Replace stage's database with prod's (same VPS); or --file backup.zip
 rkd instance status                  # Show configured environments
 ```
 
@@ -554,7 +555,7 @@ Three things worth knowing before you use it:
 
 - **It happens once per environment.** The deploy writes a marker inside the restored database, so a redeploy never restores again. Seeding a second time means dropping the database on the VPS by hand — deliberately, because the alternative is a flag that overwrites a client's production with a development dump.
 - **An existing database is never overwritten.** If the target already holds an Odoo that rkd did not seed, the deploy refuses and says so.
-- **What gets neutralized depends on the target.** Both regenerate the database UUID and disable the Mailpit mail server (it points at a host that does not exist on the VPS, and leaving it would make every outgoing mail fail silently). Only **staging** also disables the scheduled actions, the mail servers and the payment providers — doing that to **production** would switch off the crons of the instance you are launching.
+- **What gets neutralized depends on the target.** Both regenerate the database UUID and disable the Mailpit mail server (it points at a host that does not exist on the VPS, and leaving it would make every outgoing mail fail silently). Only **staging** also disables the scheduled actions, the mail servers and the payment providers — doing that to **production** would switch off the crons of the instance you are launching. Towards staging, from Odoo 16, the deploy also runs Odoo's own `odoo neutralize` (the `neutralize.sql` of every installed module and the neutralized-database mark). Odoo 15 has no such command, and a series rkd cannot read is treated the same way: the deploy (and `rkd instance import-db`) says so and only rkd's list is applied.
 
 **The reverse proxy (3.12.0):** the deployed compose only *exposes* Odoo's port and labels it for Traefik — nothing is published to the host. Without a Traefik on the `traefik-public` network your domain answers nothing, even though the deploy finishes green. `rkd instance traefik --env <stage|prod>` installs it, once per host, from the same configuration `rkd traefik` renders locally:
 

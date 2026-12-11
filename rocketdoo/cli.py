@@ -16,7 +16,7 @@ from rocketdoo.core.gitignore_manager import missing_entries
 from rocketdoo.core.models.profiles import ProfileCatalog, get_golden_path
 from rocketdoo.deploy_cli import deploy, deploy_config, deploy_init, deploy_run, list_modules, validate_modules
 from rocketdoo.docker_cli import build, docker, down, logs, pause, restart, status, stop, up
-from rocketdoo.easter_egg import launch_command
+from rocketdoo.easter_egg import launch_command, snoopy_command
 from rocketdoo.gui_cli import gui_command
 from rocketdoo.instance_cli import instance
 from rocketdoo.mail_cli import mail
@@ -474,7 +474,10 @@ def info():
     missing = missing_entries(Path.cwd())
     if missing:
         warn = Text()
-        warn.append("⚠️  These files hold credentials and are not ignored by git:\n\n", style="bold yellow")
+        warn.append(
+            "⚠️  Your .gitignore does not contain these rules verbatim (files that hold credentials):\n\n",
+            style="bold yellow",
+        )
         for pattern, why in missing:
             warn.append(f"   {pattern}", style="bold")
             warn.append(f" — {why}\n", style="dim")
@@ -485,7 +488,7 @@ def info():
         console.print(
             Panel(
                 warn,
-                title="[bold yellow]Secrets at risk[/bold yellow]",
+                title="[bold yellow]Secret rules missing[/bold yellow]",
                 border_style="yellow",
                 box=box.ROUNDED,
                 padding=(1, 1),
@@ -545,9 +548,11 @@ def gitman_init(force):
     """Create gitman.yaml for third-party Odoo repositories."""
     from rocketdoo.core.gitman_config import (
         detect_repo_type,
+        enable_gitman_in_dockerfile,
         extract_repo_name_from_url,
         generate_gitman_yaml,
-        update_odoo_conf_with_gitman,
+        missing_gitman_dockerfile_lines,
+        sync_odoo_conf_with_gitman,
     )
 
     if not project_exists():
@@ -626,13 +631,24 @@ def gitman_init(force):
 
     # Update odoo.conf if it exists and there are sources
     odoo_conf_path = Path.cwd() / "config" / "odoo.conf"
-    if gitman_sources and odoo_conf_path.exists():
-        update_odoo_conf_with_gitman(odoo_conf_path, gitman_sources)
-        console.print("[green]✓[/green] [bold]config/odoo.conf[/bold] updated with new addons paths")
+    if odoo_conf_path.exists():
+        action, changes = sync_odoo_conf_with_gitman(odoo_conf_path, gitman_path)
+        if action in ("updated", "ok"):
+            console.print("[green]✓[/green] [bold]config/odoo.conf[/bold] updated with new addons paths")
+        else:
+            console.print(f"[yellow]⚠  config/odoo.conf not updated ({action}): {', '.join(changes)}[/yellow]")
     elif gitman_sources and not odoo_conf_path.exists():
         console.print("[yellow]⚠  config/odoo.conf not found — update addons_path manually.[/yellow]")
 
     if gitman_sources:
+        dockerfile = Path.cwd() / "Dockerfile"
+        outcome = enable_gitman_in_dockerfile(dockerfile)
+        if outcome == "patched":
+            console.print("[green]✓[/green] [bold]Dockerfile[/bold] now runs gitman install")
+        elif outcome == "manual":
+            console.print("[yellow]⚠  Dockerfile does not run gitman; add these lines:[/yellow]")
+            for line in missing_gitman_dockerfile_lines(dockerfile):
+                console.print(f"  {line}")
         console.print("\n[dim]Next step: rebuild the Docker image so gitman installs the repos:[/dim]")
         console.print("  [bold cyan]rkd build --rebuild[/bold cyan]")
 
@@ -694,6 +710,7 @@ main.add_command(validate_modules, name="deploy-validate")
 main.add_command(gui_command, name="gui")
 
 main.add_command(launch_command, name="launch")
+main.add_command(snoopy_command, name="snoopy")
 
 # ============================================================
 # 🤖 Register CI/CD command

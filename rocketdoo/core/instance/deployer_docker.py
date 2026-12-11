@@ -8,6 +8,7 @@ Build flow (requires SSH agent for gitman private repos):
   VPS   → docker compose up -d
 """
 
+import functools
 import shlex
 import shutil
 import subprocess
@@ -21,21 +22,23 @@ from rocketdoo.cli_output import print_checks
 from rocketdoo.core import addons_path as local_addons
 from rocketdoo.core.gitman_config import gitman_module_paths, gitman_ssh_hosts
 from rocketdoo.core.traefik import NETWORK as TRAEFIK_NETWORK
+from rocketdoo.core.traefik import router_slug
 
 from . import preflight
 from .config_manager import (
-    CRON_THREADS,
     LOG_LEVEL_BY_ENV,
-    MEMORY_BY_ENV,
     PG_PROFILES,
-    WORKERS_BY_ENV,
+    REQUIREMENTS_FILE,
+    REQUIREMENTS_TARGET,
     db_maxconn,
+    resources_for,
 )
+from .db_import import endpoint
 from .db_seed import SEEDED_MARK, docker_restore_script, docker_state_script
 from .enterprise import branch, clone_script
 from .gitman_remote import GITMAN_DIR
 from .secrets_store import ADMIN_LOGIN_PASSWD, ADMIN_PASSWD, PG_PASS, load, random_password, save
-from .seeding import seed, seed_dir
+from .seeding import record_run, run_import, seed, seed_dir
 from .ssh_utils import build_rsync_cmd, build_ssh_cmd, ensure_dirs_command, resolve_auth
 
 console = Console()
@@ -89,16 +92,23 @@ class DockerInstanceDeployer:
 
         self.pg = PG_PROFILES.get(env_config.get("pg_profile"), PG_PROFILES["small"])
         self.project_name = self._detect_project_name()
-        self.slug = self.project_name.replace("-", "_").replace(" ", "_")
+        self.slug = router_slug(self.project_name)
         self.checks: list[dict] = []
+        self.step = ""
         self._warnings: list[dict] = []
 
     # ─── public API ──────────────────────────────────────────────────────────
 
     def deploy(self, dry_run: bool = False) -> bool:
         """Run full deployment. Returns True on success."""
+        if dry_run:
+            return self._deploy(dry_run)
+        return record_run(self, "instance", "docker", lambda: self._deploy(dry_run))
+
+    def _deploy(self, dry_run: bool) -> bool:
         console.print(f"\n[bold cyan]Deploying {self.env.upper()} to {self.host}[/bold cyan]\n")
 
+        self.step = "pre-flight"
         if not self._preflight():
             return False
 
@@ -111,6 +121,7 @@ class DockerInstanceDeployer:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
 
+            self.step = "render"
             console.print("[dim]Step 1/7 — Rendering configuration files...[/dim]")
             self._render_templates(tmp_path, dry_run=dry_run)
             console.print("[green]✓[/green] Configuration files rendered")
@@ -130,31 +141,37 @@ class DockerInstanceDeployer:
                     )
                 return True
 
+            self.step = "prepare remote"
             console.print("[dim]Step 2/7 — Preparing remote directory...[/dim]")
             if not self._prepare_remote():
                 return False
             console.print("[green]✓[/green] Remote directory ready")
 
+            self.step = "transfer"
             console.print("[dim]Step 3/7 — Transferring files...[/dim]")
             if not self._transfer(tmp_path):
                 return False
             console.print("[green]✓[/green] Files transferred")
 
+            self.step = "build"
             console.print("[dim]Step 4/7 — Building Docker image (this may take a while)...[/dim]")
             if not self._build():
                 return False
             console.print("[green]✓[/green] Image built")
 
+            self.step = "database"
             console.print(f"[dim]Step 5/7 — Ensuring database {self.db_name}...[/dim]")
             if not self._ensure_database():
                 return False
             console.print("[green]✓[/green] Database ready")
 
+            self.step = "start"
             console.print("[dim]Step 6/7 — Starting services...[/dim]")
             if not self._start():
                 return False
             console.print("[green]✓[/green] Services started")
 
+            self.step = "verify"
             console.print("[dim]Step 7/7 — Verifying Odoo answers...[/dim]")
             if not self._verify_odoo_answers():
                 console.print("[red]✗ Odoo did not answer after the deploy[/red]")
@@ -261,8 +278,12 @@ class DockerInstanceDeployer:
             addons_path += gitman_module_paths(self.project_path / gitman_config, GITMAN_DIR)
             ssh_hosts += gitman_ssh_hosts(self.project_path / gitman_config)
         admin_passwd = creds["admin_passwd"]
-        workers = WORKERS_BY_ENV.get(self.env, WORKERS_BY_ENV["stage"])
-        mem = MEMORY_BY_ENV.get(self.env, MEMORY_BY_ENV["stage"])
+        # One source for the seven tuning values, shared with the native
+        # deployer and with the pre-flight's memory check (#332).
+        # Independent of gitman: this is the project's own requirements.txt,
+        # which install_dependencies.sh never sees (#336).
+        requirements = (self.project_path / REQUIREMENTS_FILE).is_file()
+        tuning = resources_for(self.env, self.cfg)
 
         ctx = {
             "environment": self.env,
@@ -285,18 +306,17 @@ class DockerInstanceDeployer:
             "use_gitman": use_gitman,
             "gitman_config_file": gitman_config,
             "install_script": use_gitman and install_script,
+            "requirements": requirements,
+            "requirements_target": REQUIREMENTS_TARGET,
             "needs_ssh": self._needs_ssh(),
             "ssh_hosts": list(dict.fromkeys(ssh_hosts)),
             "addons_path": ",".join(addons_path),
             "pg": self.pg,
             # odoo.conf specific
             "admin_passwd": admin_passwd,
-            "workers": workers,
-            "max_cron_threads": CRON_THREADS,
             "log_level": LOG_LEVEL_BY_ENV.get(self.env, "info"),
-            "limit_memory_hard": mem["hard"],
-            "limit_memory_soft": mem["soft"],
-            "db_maxconn": db_maxconn(self.pg["max_connections"], workers),
+            **tuning,
+            "db_maxconn": db_maxconn(self.pg["max_connections"], tuning["workers"]),
         }
 
         # Dockerfile.{env}
@@ -327,6 +347,11 @@ class DockerInstanceDeployer:
                 console.print(f"[yellow]⚠ Gitman config {gitman_config} not found locally — skipping[/yellow]")
             if install_script:
                 shutil.copy(self.project_path / preflight.INSTALL_SCRIPT, tmp / preflight.INSTALL_SCRIPT)
+
+        # Outside the gitman branch on purpose: the project's requirements.txt
+        # has nothing to do with third-party repos (#336).
+        if requirements:
+            shutil.copy(self.project_path / REQUIREMENTS_FILE, tmp / REQUIREMENTS_FILE)
 
     def _show_generated_files(self, tmp: Path):
         console.print("\n[bold]Generated files (dry-run):[/bold]")
@@ -374,6 +399,7 @@ class DockerInstanceDeployer:
                 db_name=self.db_name,
                 db_user=self.db_user,
                 domain=self.cfg.get("domain", ""),
+                odoo_version=self.cfg.get("odoo_version", "17.0"),
                 has_filestore=has_filestore,
             ),
             run=lambda script, timeout: self._ssh_capture("bash -s", input=script, timeout=timeout),
@@ -383,6 +409,45 @@ class DockerInstanceDeployer:
         )
         self.checks += warnings
         self._warnings += warnings
+        return ok
+
+    def import_database(
+        self,
+        *,
+        source_env: str = "",
+        source_cfg: dict | None = None,
+        file: Path | None = None,
+        dry_run: bool = False,
+    ) -> bool:
+        """Replace this environment's database with another environment's or a file's."""
+        if dry_run:
+            return self._import(source_env, source_cfg, file, dry_run)
+        return record_run(
+            self,
+            "import-db",
+            "docker",
+            lambda: self._import(source_env, source_cfg, file, dry_run),
+            source=source_env or (file.name if file else ""),
+        )
+
+    def _import(self, source_env: str, source_cfg: dict | None, file: Path | None, dry_run: bool) -> bool:
+        console.print(f"\n[bold cyan]Importing a database into {self.env.upper()} on {self.host}[/bold cyan]\n")
+        ok, self.checks = run_import(
+            env=self.env,
+            dest=endpoint(self.env, {**self.cfg, "remote_path": self.remote_path}),
+            source=endpoint(source_env, source_cfg) if source_env else None,
+            file=file,
+            dry_run=dry_run,
+            auth=self.auth,
+            vps=self.cfg["vps"],
+            domain=self.cfg.get("domain", ""),
+            restore_script=functools.partial(docker_restore_script, f"{self.remote_path}/{self.env}"),
+            run=lambda script, timeout: self._ssh_capture("bash -s", input=script, timeout=timeout),
+            ssh=self._ssh,
+            rsync=self._rsync,
+            verify=self._verify_odoo_answers,
+            console=console,
+        )
         return ok
 
     def _rsync(self, local: str, remote: str, extra_opts: list[str] | None = None) -> bool:
@@ -439,6 +504,18 @@ class DockerInstanceDeployer:
                 if local.exists() and not self._rsync(str(local), f"{self.remote_path}/{name}"):
                     console.print(f"[red]✗ Failed to transfer {name}, which the Dockerfile copies[/red]")
                     return False
+
+        # Outside the gitman branch, because the project's requirements.txt has
+        # nothing to do with third-party repos. Copying it into tmp is not
+        # enough: this method sends named files one at a time, never the whole
+        # temporary directory, so without this the build dies on
+        # `failed to compute cache key: "/requirements.txt": not found` -- and
+        # the message rkd prints next points at the SSH agent, which has
+        # nothing to do with it (#336).
+        local_requirements = tmp / REQUIREMENTS_FILE
+        if local_requirements.exists() and not self._rsync(str(local_requirements), f"{self.remote_path}/{REQUIREMENTS_FILE}"):
+            console.print(f"[red]✗ Failed to transfer {REQUIREMENTS_FILE}, which the Dockerfile copies[/red]")
+            return False
 
         # The build context is remote_path: enterprise and extra-addons are
         # mounted at runtime and must not travel to the daemon, nor must
@@ -570,7 +647,7 @@ class DockerInstanceDeployer:
                 f'cd "{self.remote_path}/{self.env}"\n'
                 "docker compose up -d db\n"
                 f"for _ in $(seq 1 {_DB_READY_RETRIES}); do\n"
-                f'  if docker compose exec -T db pg_isready -U "{self.db_user}" -q; then break; fi\n'
+                f'  if docker compose exec -T db pg_isready -h 127.0.0.1 -U "{self.db_user}" -q; then break; fi\n'
                 "  sleep 2\n"
                 "done\n"
                 # -d postgres, the database the compose asks the image to

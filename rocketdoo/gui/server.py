@@ -1,23 +1,34 @@
 import asyncio
+import hashlib
+import mimetypes
 import secrets
+from email.utils import formatdate
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, QueryParams
 from starlette.routing import get_route_path
 
 from rocketdoo import __version__
+from rocketdoo.gui.api.instances import build_import_command
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 DEFAULT_PORT = 8070
+_SPA_HEADERS = {"Cache-Control": "no-cache"}
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1", "0.0.0.0")
 
 
-async def _stream_process(websocket: WebSocket, cmd: list[str], timeout: float = 600.0) -> None:
+async def _stream_process(
+    websocket: WebSocket,
+    cmd: list[str],
+    timeout: float | None = 600.0,
+    cwd: Path | None = None,
+    detach: bool = False,
+) -> None:
     """Stream a subprocess's combined stdout/stderr over an already-accepted websocket.
 
     Emits each line as its own text message, then a final ``\\x00exit:{code}``
@@ -25,6 +36,10 @@ async def _stream_process(websocket: WebSocket, cmd: list[str], timeout: float =
     validation failure, already sent its own error and exit banner instead of
     calling this at all. Shared by every route that runs a CLI command and
     shows its live output in the frontend's DockerTerminal.
+
+    `timeout=None` waits for output without a limit. `detach` is for commands
+    that must finish even if the browser goes away: no stdin and a session of
+    their own, and on exit the output is drained instead of killing the process.
     """
     process = None
     try:
@@ -32,6 +47,8 @@ async def _stream_process(websocket: WebSocket, cmd: list[str], timeout: float =
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            cwd=cwd,
+            **({"stdin": asyncio.subprocess.DEVNULL, "start_new_session": True} if detach else {}),
         )
         while True:
             line = await asyncio.wait_for(process.stdout.readline(), timeout=timeout)
@@ -57,7 +74,12 @@ async def _stream_process(websocket: WebSocket, cmd: list[str], timeout: float =
     finally:
         if process and process.returncode is None:
             try:
-                process.kill()
+                if detach:
+                    while await process.stdout.read(65536):
+                        pass
+                    await process.wait()
+                else:
+                    process.kill()
             except Exception:
                 pass
         try:
@@ -132,6 +154,23 @@ def local_origins(host: str = "127.0.0.1", port: int = DEFAULT_PORT) -> list[str
     return origins
 
 
+def _load_asset(path: Path) -> tuple[bytes, dict[str, str], str]:
+    content = path.read_bytes()
+    headers = {
+        "ETag": f'"{hashlib.sha256(content).hexdigest()}"',
+        "Last-Modified": formatdate(path.stat().st_mtime, usegmt=True),
+    }
+    return content, headers, mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+
+def _asset_response(request: Request, asset: tuple[bytes, dict[str, str], str], extra: dict[str, str] | None = None):
+    content, headers, media_type = asset
+    headers = {**headers, **(extra or {})}
+    if request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    return Response(content, media_type=media_type, headers=headers)
+
+
 def create_app(host: str = "127.0.0.1", port: int = DEFAULT_PORT, token: str | None = None) -> FastAPI:
     app = FastAPI(
         title="Rocketdoo GUI",
@@ -177,11 +216,32 @@ def create_app(host: str = "127.0.0.1", port: int = DEFAULT_PORT, token: str | N
     _DOCKER_CMDS = {
         "up": ["docker", "compose", "up", "-d"],
         "build": ["docker", "compose", "build"],
+        "rebuild": ["docker", "compose", "up", "-d", "--build"],
         "down": ["docker", "compose", "down"],
         "restart": ["docker", "compose", "restart"],
         "stop": ["docker", "compose", "stop"],
         "pull": ["docker", "compose", "pull"],
     }
+
+    # The actions that bring Odoo back up with whatever odoo.conf says, the
+    # same three docker_cli.sync_addons_path covers. `build` only makes an
+    # image, so the conf it would read is not used until a later up: the
+    # Dockerfile bakes config/odoo.conf in, but the compose file mounts
+    # ./config over /etc/odoo, so the baked copy never wins at runtime.
+    _SYNC_BEFORE = ("up", "restart", "rebuild")
+
+    async def _sync_addons_path(websocket: WebSocket, root: Path) -> None:
+        action, changes = await run_in_threadpool(ensure_addons_path, root)
+        if action == "updated":
+            message = f"[rkd] addons_path updated: {', '.join(changes)}"
+        elif action == "failed":
+            message = f"[rkd] could not update addons_path: {', '.join(changes)}"
+        else:
+            return
+        try:
+            await websocket.send_text(message)
+        except Exception:
+            pass
 
     @app.websocket("/ws/docker/{action}")
     async def ws_docker_action(websocket: WebSocket, action: str):
@@ -192,23 +252,51 @@ def create_app(host: str = "127.0.0.1", port: int = DEFAULT_PORT, token: str | N
             await websocket.send_text("\x00exit:1")
             await websocket.close()
             return
-        await _stream_process(websocket, cmd)
+        root = Path.cwd()
+        if action in _SYNC_BEFORE:
+            await _sync_addons_path(websocket, root)
+        await _stream_process(websocket, cmd, cwd=root)
 
     @app.websocket("/ws/odoo/update")
     async def ws_odoo_update(websocket: WebSocket, module: str, db: str):
         await websocket.accept()
-        action, changes = ensure_addons_path(Path.cwd())
-        if action == "updated":
-            await websocket.send_text(f"[rkd] addons_path updated: {', '.join(changes)}")
-        elif action == "failed":
-            await websocket.send_text(f"[rkd] could not update addons_path: {', '.join(changes)}")
-        cmd, error = build_update_command(module, db)
+        # Both preparations are synchronous and slow: ensure_addons_path walks
+        # addons/ and rewrites the conf, and build_update_command runs a
+        # `docker exec psql` (timeout 15) plus a full module scan. On the event
+        # loop they froze the GUI, log WebSockets included -- the same bug #287
+        # fixes on the REST side. One cwd read, passed to both.
+        root = Path.cwd()
+        await _sync_addons_path(websocket, root)
+        cmd, error = await run_in_threadpool(build_update_command, module, db)
         if error:
             await websocket.send_text(f"[error] {error}")
             await websocket.send_text("\x00exit:1")
             await websocket.close()
             return
-        await _stream_process(websocket, cmd)
+        await _stream_process(websocket, cmd, cwd=root)
+
+    importing: set[str] = set()
+
+    @app.websocket("/ws/instance/import-db")
+    async def ws_instance_import(websocket: WebSocket, env: str, from_env: str = "", file: str = "", dry_run: bool = False):
+        await websocket.accept()
+        root = Path.cwd()
+        cmd, error = await run_in_threadpool(build_import_command, root, env, from_env, file, dry_run)
+        if error:
+            await websocket.send_text(f"[error] {error}")
+            await websocket.send_text("\x00exit:1")
+            await websocket.close()
+            return
+        if env in importing:
+            await websocket.send_text(f"[error] an import into {env} is already running")
+            await websocket.send_text("\x00exit:1")
+            await websocket.close()
+            return
+        importing.add(env)
+        try:
+            await _stream_process(websocket, cmd, timeout=None, cwd=root, detach=True)
+        finally:
+            importing.discard(env)
 
     @app.websocket("/ws/logs/{container_name}")
     async def ws_logs(websocket: WebSocket, container_name: str, tail: int = 150):
@@ -247,33 +335,39 @@ def create_app(host: str = "127.0.0.1", port: int = DEFAULT_PORT, token: str | N
             except Exception:
                 pass
 
-    # Mounted before the catch-all below, which answers index.html for every
-    # path it sees: without this route an asset request would come back as
-    # HTML with a text/html content type, and the browser would refuse it.
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    # Read once and answered from memory: StaticFiles and FileResponse go
+    # through anyio's threadpool, whose limiter the /api handlers share, so
+    # with every slot busy the page itself stopped loading (#327).
+    assets = {path.name: _load_asset(path) for path in STATIC_DIR.iterdir() if path.is_file()}
 
-    # The SPA is one file with a fixed name, so without this the browser keeps
-    # serving its stored copy across upgrades — a user on a new version saw the
-    # previous interface until a forced refresh. "no-cache" does not disable
-    # caching, it requires revalidation: with the etag already sent, an
-    # unchanged file still answers 304.
-    _SPA_HEADERS = {"Cache-Control": "no-cache"}
+    # The SPA is one file with a fixed name, so without "no-cache" the browser
+    # keeps serving its stored copy across upgrades. It does not disable
+    # caching, it requires revalidation: an unchanged file still answers 304.
+    def _spa(request: Request):
+        index = assets.get("index.html")
+        if index is None:
+            return JSONResponse({"error": "GUI not found"}, status_code=404)
+        return _asset_response(request, index, _SPA_HEADERS)
 
-    @app.get("/", response_class=FileResponse)
-    async def root():
-        return FileResponse(STATIC_DIR / "index.html", headers=_SPA_HEADERS)
+    @app.get("/")
+    async def root(request: Request):
+        return _spa(request)
 
     @app.get("/health")
     async def health():
         return {"status": "ok", "version": __version__}
 
-    @app.get("/{path:path}", response_class=FileResponse)
-    async def spa_fallback(path: str):
+    @app.get("/static/{name:path}")
+    async def static_asset(request: Request, name: str):
+        asset = assets.get(name)
+        if asset is None:
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        return _asset_response(request, asset)
+
+    @app.get("/{path:path}")
+    async def spa_fallback(request: Request, path: str):
         if path.startswith(("api/", "ws/")):
             return JSONResponse({"error": "Not found"}, status_code=404)
-        index = STATIC_DIR / "index.html"
-        if index.exists():
-            return FileResponse(index, headers=_SPA_HEADERS)
-        return JSONResponse({"error": "GUI not found"}, status_code=404)
+        return _spa(request)
 
     return app
