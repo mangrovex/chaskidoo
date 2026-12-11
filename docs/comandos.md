@@ -17,7 +17,7 @@
 | `chk deploy-validate` | Valida módulos antes de desplegar |
 | `chk docker` | Atajos de Docker |
 | `chk down` | Detiene y elimina los contenedores |
-| `chk gitman` | Repositorios externos (gitman.yaml) |
+| `chk gitman init` | Crea `gitman.yaml` y actualiza `addons_path`; consulta [Addons con Gitman](despliegue/addons-gitman.md) |
 | `chk gui` | Interfaz web local |
 | `chk help` | Ayuda detallada de un comando |
 | `chk info` | Información del proyecto actual |

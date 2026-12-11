@@ -20,6 +20,8 @@ environments:
     host_gevent_port: 8172
     use_enterprise: true
     enterprise_source: rsync
+    use_gitman: true
+    gitman_config: gitman.yaml
     remote_path: /opt/odoo-stage
   prod:
     type: docker
@@ -52,7 +54,7 @@ environments:
 | `pg_profile` | `small`, `medium`, `large` | Solo `container` |
 | `seed_database` | nombre de una base local | Restaurarla en el primer despliegue |
 | `use_enterprise`, `enterprise_source` | `rsync`, `clone` | Copiar `enterprise/` o clonarlo en el VPS con tu agente SSH |
-| `use_gitman`, `gitman_config` | | Repositorios de terceros |
+| `use_gitman`, `gitman_config` | `true`, ruta local | Descarga [repositorios de addons con Gitman](addons-gitman.md) y los añade a `addons_path` |
 | `remote_path` | ruta | Carpeta del entorno en el VPS |
 
 ## Secretos
