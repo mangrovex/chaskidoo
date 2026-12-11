@@ -15,7 +15,8 @@ Los servidores (VPS) donde despliegas deben ser Debian o Ubuntu con Docker.
     `pipx` crea un entorno virtual exclusivo para Chaskidoo y publica el comando `chk` en tu `PATH`. Cierra y vuelve a
     abrir la terminal después de `pipx ensurepath` si `chk` todavía no aparece.
 
-    Docker: sigue la guía oficial de Docker Engine para tu distribución y agrega tu usuario al grupo `docker`.
+    En Ubuntu, sigue la sección [Instalar Docker Engine en Ubuntu](#instalar-docker-engine-en-ubuntu). Para otras
+    distribuciones, consulta la guía oficial de Docker Engine.
 
 === "macOS"
 
@@ -37,6 +38,90 @@ Los servidores (VPS) donde despliegas deben ser Debian o Ubuntu con Docker.
     pipx ensurepath
     pipx install chaskidoo
     ```
+
+## Instalar Docker Engine en Ubuntu
+
+La forma recomendada es configurar el repositorio APT oficial de Docker e instalar Docker Engine junto con Buildx y el
+plugin Compose. Los comandos siguientes siguen la
+[documentación oficial de Docker Engine para Ubuntu](https://docs.docker.com/engine/install/ubuntu/).
+
+### 1. Revisar y retirar paquetes conflictivos
+
+Docker recomienda retirar los paquetes no oficiales que puedan entrar en conflicto con `docker-ce`. Revisa la lista
+antes de confirmar; este paso no elimina automáticamente imágenes, contenedores, volúmenes ni redes guardados en
+`/var/lib/docker/`.
+
+```bash
+sudo apt remove $(dpkg --get-selections \
+  docker.io docker-compose docker-compose-v2 docker-doc docker-buildx \
+  podman-docker containerd runc | cut -f1)
+```
+
+Si ninguno está instalado, APT puede indicarlo y puedes continuar.
+
+### 2. Configurar la clave y el repositorio oficial
+
+```bash
+sudo apt update
+sudo apt install ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+```
+
+### 3. Instalar Docker Engine y los plugins
+
+```bash
+sudo apt install docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
+```
+
+Comprueba el servicio y ejecuta la imagen de prueba:
+
+```bash
+sudo systemctl status docker
+sudo docker run hello-world
+sudo docker compose version
+```
+
+Si el servicio no está activo, inícialo con `sudo systemctl start docker`.
+
+### 4. Usar Docker sin `sudo` (opcional)
+
+```bash
+sudo groupadd --force docker
+sudo usermod -aG docker "$USER"
+```
+
+Cierra sesión y vuelve a entrar para actualizar la pertenencia al grupo. Como alternativa para la terminal actual,
+ejecuta `newgrp docker`. Después verifica:
+
+```bash
+docker run hello-world
+docker compose version
+```
+
+!!! warning "El grupo docker concede privilegios equivalentes a root"
+    Cualquier miembro puede controlar el daemon y obtener acceso privilegiado al host. Consulta los
+    [pasos posteriores oficiales](https://docs.docker.com/engine/install/linux-postinstall/) y considera el
+    [modo rootless](https://docs.docker.com/engine/security/rootless/) si necesitas un aislamiento distinto.
+
+!!! warning "Docker y UFW"
+    Los puertos publicados por contenedores pueden eludir reglas de UFW o firewalld. Revisa la
+    [documentación de Docker sobre firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+    antes de exponer servicios en un servidor.
 
 Comprueba la instalación:
 
