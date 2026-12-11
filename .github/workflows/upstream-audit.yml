@@ -1,0 +1,114 @@
+# Read-only comparison of the integrated Rocketdoo base with a candidate release.
+name: upstream audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_version:
+        description: "Rocketdoo version to compare with UPSTREAM_VERSION (for example 3.15.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate versions
+        shell: bash
+        env:
+          TARGET_VERSION: ${{ inputs.target_version }}
+        run: |
+          set -euo pipefail
+          BASE_VERSION=$(tr -d '[:space:]' < UPSTREAM_VERSION)
+          version_re='^[0-9]+([.][0-9]+){1,3}([a-z]+[0-9]+)?$'
+          [[ "$BASE_VERSION" =~ $version_re ]] || { echo "Invalid UPSTREAM_VERSION: $BASE_VERSION"; exit 1; }
+          [[ "$TARGET_VERSION" =~ $version_re ]] || { echo "Invalid target_version: $TARGET_VERSION"; exit 1; }
+          echo "BASE_VERSION=$BASE_VERSION" >> "$GITHUB_ENV"
+          echo "TARGET_VERSION=$TARGET_VERSION" >> "$GITHUB_ENV"
+
+      - name: Download upstream sdists
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit/downloads
+          python -m pip download "rocketdoo==$BASE_VERSION" --no-binary :all: --no-deps --dest audit/downloads
+          python -m pip download "rocketdoo==$TARGET_VERSION" --no-binary :all: --no-deps --dest audit/downloads
+
+      - name: Build comparison report
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import os
+          import tarfile
+          from pathlib import Path
+
+          root = Path("audit")
+          downloads = root / "downloads"
+          extracted = root / "extracted"
+
+          def unpack(version: str, label: str) -> Path:
+              archive = downloads / f"rocketdoo-{version}.tar.gz"
+              if not archive.is_file():
+                  raise SystemExit(f"Expected sdist not found: {archive}")
+              destination = extracted / label
+              destination.mkdir(parents=True, exist_ok=True)
+              with tarfile.open(archive, "r:gz") as package:
+                  package.extractall(destination, filter="data")
+              roots = [path for path in destination.iterdir() if path.is_dir()]
+              if len(roots) != 1:
+                  raise SystemExit(f"Expected one package root in {archive}, found {len(roots)}")
+              return roots[0]
+
+          def inventory(package_root: Path) -> dict[str, str]:
+              result = {}
+              for path in sorted(package_root.rglob("*")):
+                  if path.is_file():
+                      relative = path.relative_to(package_root).as_posix()
+                      result[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+              return result
+
+          base_version = os.environ["BASE_VERSION"]
+          target_version = os.environ["TARGET_VERSION"]
+          base = inventory(unpack(base_version, "base"))
+          target = inventory(unpack(target_version, "target"))
+
+          added = sorted(target.keys() - base.keys())
+          removed = sorted(base.keys() - target.keys())
+          modified = sorted(path for path in base.keys() & target.keys() if base[path] != target[path])
+
+          lines = [
+              "# Rocketdoo upstream audit",
+              "",
+              f"Base: `{base_version}`",
+              f"Target: `{target_version}`",
+              "",
+          ]
+          for title, paths in (("Added", added), ("Removed", removed), ("Modified", modified)):
+              lines.extend((f"## {title} ({len(paths)})", ""))
+              lines.extend(f"- `{path}`" for path in paths)
+              if not paths:
+                  lines.append("- None")
+              lines.append("")
+
+          (root / "upstream-audit.md").write_text("\n".join(lines), encoding="utf-8")
+          PY
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v7
+        with:
+          name: rocketdoo-upstream-${{ env.BASE_VERSION }}-to-${{ env.TARGET_VERSION }}
+          path: audit/upstream-audit.md
+          if-no-files-found: error
+          retention-days: 30
