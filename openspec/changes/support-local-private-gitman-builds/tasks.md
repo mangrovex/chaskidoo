@@ -8,5 +8,5 @@
 - [x] 3.2 Probar comandos públicos, privados y ausencia del agente.
 - [x] 4.1 Actualizar la guía de Gitman y solución del error de archivo ausente.
 - [x] 5.1 Ejecutar pruebas dirigidas, lint y validación OpenSpec/documental.
-- [ ] 6.1 Construir y verificar los artefactos de la versión 0.1.3.
-- [ ] 6.2 Publicar 0.1.3 en TestPyPI y PyPI mediante Trusted Publishing.
+- [x] 6.1 Construir y verificar los artefactos de la versión 0.1.3.
+- [x] 6.2 Publicar 0.1.3 en TestPyPI y PyPI mediante Trusted Publishing.
