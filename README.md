@@ -5,25 +5,45 @@
 # Chaskidoo
 
 [![PyPI](https://img.shields.io/badge/PyPI-chaskidoo-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/chaskidoo/)
-[![Version](https://img.shields.io/pypi/v/chaskidoo?label=version)](https://github.com/mangrovex/chaskidoo/releases/tag/v0.1.0)
+[![Version](https://img.shields.io/pypi/v/chaskidoo?label=version)](https://github.com/mangrovex/chaskidoo/tree/v0.1.1)
 [![Python](https://img.shields.io/pypi/pyversions/chaskidoo?logo=python&logoColor=white)](https://pypi.org/project/chaskidoo/)
 [![License](https://img.shields.io/pypi/l/chaskidoo)](LICENSE)
 
 📖 Documentación: **https://mangrovex.github.io/chaskidoo/**
 
-📦 Release actual: **[v0.1.0](https://github.com/mangrovex/chaskidoo/releases/tag/v0.1.0)**
+📦 Versión actual: **[v0.1.1](https://github.com/mangrovex/chaskidoo/tree/v0.1.1)**
 
-**Chaskidoo** lleva tus módulos de Odoo de desarrollo a stage y a producción, como los chaskis llevaban los mensajes
-por el Qhapaq Ñan. Es el fork de Manexware de [rocketdoo](https://pypi.org/project/rocketdoo/) 3.14.1
-(Horacio Montaño / HDMSoft, licencia **LGPL-3.0**), tomado del sdist publicado en PyPI. El original está documentado en
-[README_ROCKETDOO.md](README_ROCKETDOO.md).
+**Chaskidoo** es un framework de línea de comandos para crear, operar y desplegar entornos de **Odoo 15 a 20**,
+Community o Enterprise, con Docker. No necesitas clonar una plantilla: instala la herramienta, crea un directorio y deja
+que `chk` genere la estructura, valide los puertos y prepare el entorno de desarrollo.
 
-- Distribución: `chaskidoo`. Comandos: `chk` y `chaskidoo`; `rkd` y `rocketdoo` siguen funcionando como alias, así que
-  los mensajes y la documentación que dicen `rkd …` valen tal cual.
-- Paquete Python interno: `rocketdoo` (se conserva para poder sincronizar con upstream).
-- Identidad: `assets/brand/` (icono, favicon, logotipo con nombre, PNG de 16 a 1024 px, `favicon.ico`) y
-  `assets/brand/build_icons.py`, que los regenera. Paleta: índigo andino `#1D2E52`, marino `#14213D`, piedra `#F4E9D8`,
-  terracota `#D2603F`, ocre `#E8A33D`.
+Como los chaskis llevaban mensajes por el Qhapaq Ñan, Chaskidoo lleva tus módulos desde desarrollo hasta stage y
+producción. Funciona en Linux, macOS y WSL2, y permite:
+
+- crear un proyecto Odoo guiado o reproducible con perfiles;
+- operar Docker Compose con comandos cortos como `chk up`, `chk logs` y `chk down`;
+- gestionar repositorios externos, Mailpit, Traefik y una interfaz web local;
+- desplegar instancias completas con PostgreSQL en Docker, en el VPS o en un servicio externo;
+- publicar con Nginx + Certbot o Traefik + Let's Encrypt.
+
+Chaskidoo es el fork de Manexware de [Rocketdoo](https://pypi.org/project/rocketdoo/) 3.14.1, desarrollado originalmente
+por Horacio Montaño / HDMSoft bajo licencia **LGPL-3.0**. El README original se conserva en
+[README_ROCKETDOO.md](README_ROCKETDOO.md) y el paquete Python interno sigue llamándose `rocketdoo` para facilitar la
+sincronización con upstream.
+
+## Inicio rápido
+
+Instálalo como aplicación aislada con `pipx`:
+
+```bash
+pipx install chaskidoo
+chk --version
+mkdir mi-odoo && cd mi-odoo
+chk init --profile odoo19-ee
+chk up
+```
+
+Los comandos `chaskidoo`, `rkd` y `rocketdoo` se mantienen como alias compatibles de `chk`.
 
 Cambia el **despliegue de instancias Docker** (stage y prod) para elegir **dónde corre PostgreSQL** y **qué proxy inverso** se usa:
 
@@ -52,9 +72,13 @@ El entorno local de desarrollo (`rkd up`) **no cambia**: siempre tiene su conten
 
 ```bash
 pipx install chaskidoo
-# o, desde el clon:
-pip install -e .
 ```
+
+En Ubuntu y Debian, no instales Chaskidoo directamente en el Python del sistema con `sudo pip` ni con
+`--break-system-packages`: usa `pipx` para evitar conflictos con paquetes administrados por APT. Consulta la
+[guía de instalación](https://mangrovex.github.io/chaskidoo/instalacion/).
+
+Desde un clon, también puedes instalarlo con `pipx install -e .`.
 
 ## macOS
 

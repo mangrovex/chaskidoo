@@ -1,7 +1,7 @@
 [project]
 name = "chaskidoo"
-version = "0.1.0"
-description = "Chaskidoo (Manexware fork of rocketdoo): Odoo environments with Docker; PostgreSQL in Docker, on the VPS or external; Nginx or Traefik."
+version = "0.1.1"
+description = "CLI framework to create, operate, and deploy Odoo 15–20 environments with Docker on Linux, macOS, and WSL2."
 authors = [
     { name = "Horacio Montaño", email = "horaciomontano@hdmsoft.com.ar" }
 ]
