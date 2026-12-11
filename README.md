@@ -4,7 +4,14 @@
 
 # Chaskidoo
 
+[![PyPI](https://img.shields.io/badge/PyPI-chaskidoo-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/chaskidoo/)
+[![Version](https://img.shields.io/pypi/v/chaskidoo?label=version)](https://github.com/mangrovex/chaskidoo/releases/tag/v0.1.0)
+[![Python](https://img.shields.io/pypi/pyversions/chaskidoo?logo=python&logoColor=white)](https://pypi.org/project/chaskidoo/)
+[![License](https://img.shields.io/pypi/l/chaskidoo)](LICENSE)
+
 📖 Documentación: **https://mangrovex.github.io/chaskidoo/**
+
+📦 Release actual: **[v0.1.0](https://github.com/mangrovex/chaskidoo/releases/tag/v0.1.0)**
 
 **Chaskidoo** lleva tus módulos de Odoo de desarrollo a stage y a producción, como los chaskis llevaban los mensajes
 por el Qhapaq Ñan. Es el fork de Manexware de [rocketdoo](https://pypi.org/project/rocketdoo/) 3.14.1
