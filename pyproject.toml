@@ -1,6 +1,6 @@
 [project]
 name = "chaskidoo"
-version = "0.1.3"
+version = "0.1.4"
 description = "CLI framework to create, operate, and deploy Odoo 15–20 environments with Docker on Linux, macOS, and WSL2."
 authors = [
     { name = "Horacio Montaño", email = "horaciomontano@hdmsoft.com.ar" }
