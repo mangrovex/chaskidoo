@@ -92,6 +92,33 @@ class VPSConnection(BaseModel):
         return bool(self.ssh_key) if self.auth_method == "ssh_key" else bool(self.password)
 
 
+class InstanceResources(BaseModel):
+    """Optional Odoo worker and limit overrides for one environment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    workers: int | None = None
+    max_cron_threads: int | None = None
+    limit_memory_soft: int | None = None
+    limit_memory_hard: int | None = None
+    limit_time_cpu: int | None = None
+    limit_time_real: int | None = None
+    limit_request: int | None = None
+
+    @model_validator(mode="after")
+    def _sane_numbers(self) -> "InstanceResources":
+        negative = sorted(name for name, value in self.__dict__.items() if value is not None and value < 0)
+        if negative:
+            raise ValueError(f"must not be negative: {', '.join(negative)}")
+        if (
+            self.limit_memory_hard is not None
+            and self.limit_memory_soft is not None
+            and self.limit_memory_hard < self.limit_memory_soft
+        ):
+            raise ValueError("limit_memory_hard must not be below limit_memory_soft")
+        return self
+
+
 class InstanceEnvironment(BaseModel):
     """One deployment target — typically `stage` or `prod`."""
 
@@ -147,6 +174,7 @@ class InstanceEnvironment(BaseModel):
     gitman_config: str = ""
 
     pg_profile: PGProfileName = "small"
+    resources: InstanceResources = Field(default_factory=InstanceResources)
     remote_path: str = ""
 
     @model_validator(mode="before")

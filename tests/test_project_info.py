@@ -17,6 +17,7 @@ building blocks the refactor plan does not touch.
 """
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -139,6 +140,7 @@ class TestThirdPartyRepos:
 
     def test_gitman_with_sources(self, community_project):
         generate_gitman_yaml(
+            Path.cwd() / "gitman.yaml",
             sources=[{"repo": "git@github.com:acme/oca.git", "name": "oca", "rev": "18.0", "type": "git"}],
         )
         info = get_project_info()
@@ -147,7 +149,7 @@ class TestThirdPartyRepos:
 
     def test_gitman_with_an_empty_sources_list(self, community_project):
         """A gitman.yaml with no sources reads as 'no third-party repos', file or not."""
-        generate_gitman_yaml(sources=[])
+        generate_gitman_yaml(Path.cwd() / "gitman.yaml", sources=[])
         info = get_project_info()
         assert info.use_third_party_repos is False
         assert info.third_party_repos == []
@@ -202,6 +204,7 @@ class TestInfoCommand:
         import rocketdoo.cli as cli
 
         generate_gitman_yaml(
+            Path.cwd() / "gitman.yaml",
             sources=[{"repo": "https://github.com/OCA/server-tools", "name": "oca", "rev": "18.0", "type": "git"}],
         )
         monkeypatch.setattr(cli, "console", Console(width=200))
@@ -255,11 +258,11 @@ class TestWhatTheGuiSendsToTheSpa:
     """
 
     def _body(self):
-        import asyncio
-
+        # Not asyncio.run: the handler is a plain `def` so FastAPI runs it in
+        # the threadpool instead of freezing the event loop (#287).
         from rocketdoo.gui.api.project import get_project
 
-        return asyncio.run(get_project())
+        return get_project()
 
     def test_the_response_carries_the_whole_contract(self, community_project):
         assert set(self._body()) == set(EXPECTED_KEY_TYPES) | {"exists"}

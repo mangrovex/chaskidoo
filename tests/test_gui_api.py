@@ -12,6 +12,7 @@ missing helper is not.
 
 import ast
 import asyncio
+import os
 import re
 import socket
 import subprocess
@@ -19,6 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 fastapi_testclient = pytest.importorskip("fastapi.testclient")
@@ -291,6 +293,20 @@ class TestDockerUpEndpoint:
         assert f"{CONTAINER_ADDONS_ROOT}/oca" in conf_seen_by_docker["addons_path"]
 
 
+class TestDockerUpHasNoTimeout:
+    def test_up_is_not_capped(self, client, project_dir, monkeypatch):
+        seen = {}
+
+        def fake_result(*args, **kwargs):
+            seen.update(kwargs)
+            return {"ok": True, "stdout": "", "stderr": ""}
+
+        monkeypatch.setattr("rocketdoo.gui.api.docker_ops.run_compose_result", fake_result)
+
+        assert client.post("/api/docker/up").status_code == 200
+        assert "timeout" in seen and seen["timeout"] is None
+
+
 class TestDockerOpsEndpoints:
     """T7 characterization: pins, for each of the 8 POST endpoints in
     gui/api/docker_ops.py, the exact argv and timeout handed to
@@ -301,11 +317,10 @@ class TestDockerOpsEndpoints:
     """
 
     ENDPOINTS = [
-        ("/api/docker/up", None, ["docker", "compose", "up", "-d"], 60),
+        ("/api/docker/up", None, ["docker", "compose", "up", "-d"], None),
         ("/api/docker/down", None, ["docker", "compose", "down"], 60),
         ("/api/docker/restart", None, ["docker", "compose", "restart"], 60),
         ("/api/docker/stop", None, ["docker", "compose", "stop"], 60),
-        ("/api/docker/build", None, ["docker", "compose", "build"], 300),
         (
             "/api/docker/service/start",
             {"service": "web"},
@@ -372,6 +387,17 @@ class TestDockerOpsEndpoints:
         assert response.json() == {"ok": False, "stdout": "", "stderr": expected_stderr}
 
 
+def _project_with_nested_addon(project_dir):
+    mod = project_dir / "addons" / "oca" / "mod"
+    mod.mkdir(parents=True)
+    (mod / "__manifest__.py").write_text("{'name': 'x', 'installable': True}\n")
+    config_dir = project_dir / "config"
+    config_dir.mkdir()
+    conf = config_dir / "odoo.conf"
+    conf.write_text("[options]\naddons_path = /usr/lib/python3/dist-packages/odoo/extra-addons\n")
+    return conf
+
+
 class TestDockerActionWebSocket:
     """Regression coverage for `/ws/docker/{action}` after extracting
     `_stream_process` (CA13): an unknown action must still error out without
@@ -382,6 +408,161 @@ class TestDockerActionWebSocket:
         with client.websocket_connect("/ws/docker/nope") as ws:
             assert ws.receive_text() == "[error] Unknown action: nope"
             assert ws.receive_text() == "\x00exit:1"
+
+    @staticmethod
+    def _spawned(monkeypatch):
+        calls = []
+
+        class _Empty:
+            async def readline(self):
+                return b""
+
+        class _Proc:
+            stdout = _Empty()
+            returncode = 0
+
+            async def wait(self):
+                return 0
+
+        async def _fake(*args, **kwargs):
+            calls.append((list(args), (Path.cwd() / "config" / "odoo.conf").read_text()))
+            return _Proc()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake)
+        return calls
+
+    def test_rebuild_runs_up_with_build(self, client, project_dir, monkeypatch):
+        _project_with_nested_addon(project_dir)
+        calls = self._spawned(monkeypatch)
+
+        with client.websocket_connect("/ws/docker/rebuild") as ws:
+            while not ws.receive_text().startswith("\x00exit:"):
+                pass
+
+        assert [argv for argv, _ in calls] == [["docker", "compose", "up", "-d", "--build"]]
+
+    @pytest.mark.parametrize("action", ["up", "restart", "rebuild"])
+    def test_actions_that_start_odoo_sync_addons_path_before_launching(self, client, project_dir, monkeypatch, action):
+        from rocketdoo.core.addons_path import CONTAINER_ADDONS_ROOT
+
+        _project_with_nested_addon(project_dir)
+        calls = self._spawned(monkeypatch)
+
+        with client.websocket_connect(f"/ws/docker/{action}") as ws:
+            assert ws.receive_text() == f"[rkd] addons_path updated: +{CONTAINER_ADDONS_ROOT}/oca"
+            assert ws.receive_text().startswith("\x00exit:")
+
+        assert f"{CONTAINER_ADDONS_ROOT}/oca" in calls[0][1]
+
+    @pytest.mark.parametrize("action", ["build", "down"])
+    def test_actions_that_do_not_start_odoo_leave_the_conf_alone(self, client, project_dir, monkeypatch, action):
+        _project_with_nested_addon(project_dir)
+        conf = project_dir / "config" / "odoo.conf"
+        before = conf.read_text()
+        self._spawned(monkeypatch)
+
+        with client.websocket_connect(f"/ws/docker/{action}") as ws:
+            assert ws.receive_text().startswith("\x00exit:")
+
+        assert conf.read_text() == before
+
+    @pytest.mark.parametrize("make_unreadable", ["latin1", "mode000"])
+    @pytest.mark.parametrize("action", ["up", "rebuild"])
+    def test_an_unreadable_conf_warns_and_still_launches(self, client, project_dir, monkeypatch, action, make_unreadable):
+        conf = _project_with_nested_addon(project_dir)
+        if make_unreadable == "latin1":
+            conf.write_bytes("[options]\n; configuraci\xf3n\naddons_path = /x\n".encode("latin-1"))
+        else:
+            if os.geteuid() == 0:
+                pytest.skip("root reads mode 000 files")
+            conf.chmod(0)
+        launched = []
+
+        class _Empty:
+            async def readline(self):
+                return b""
+
+        class _Proc:
+            stdout = _Empty()
+            returncode = 0
+
+            async def wait(self):
+                return 0
+
+        async def _fake(*args, **kwargs):
+            launched.append(list(args))
+            return _Proc()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake)
+
+        try:
+            with client.websocket_connect(f"/ws/docker/{action}") as ws:
+                assert ws.receive_text().startswith("[rkd] could not update addons_path: ")
+                assert ws.receive_text().startswith("\x00exit:")
+        finally:
+            conf.chmod(0o644)
+
+        assert len(launched) == 1
+
+    def test_compose_runs_in_the_directory_the_sync_used(self, client, project_dir, monkeypatch):
+        _project_with_nested_addon(project_dir)
+        seen = []
+
+        class _Empty:
+            async def readline(self):
+                return b""
+
+        class _Proc:
+            stdout = _Empty()
+            returncode = 0
+
+            async def wait(self):
+                return 0
+
+        async def _fake(*args, **kwargs):
+            seen.append(kwargs.get("cwd"))
+            return _Proc()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake)
+
+        with client.websocket_connect("/ws/docker/up") as ws:
+            while not ws.receive_text().startswith("\x00exit:"):
+                pass
+
+        assert seen == [Path.cwd()]
+
+    @pytest.mark.parametrize(
+        ("gui_action", "cli_args"),
+        [
+            ("up", ["up"]),
+            ("restart", ["restart"]),
+            ("rebuild", ["build", "--rebuild"]),
+            ("build", ["build"]),
+            ("down", ["down"]),
+            ("stop", ["stop"]),
+        ],
+    )
+    def test_the_gui_syncs_for_exactly_the_commands_the_cli_does(self, client, project_dir, monkeypatch, gui_action, cli_args):
+        from rocketdoo import docker_cli
+
+        conf = _project_with_nested_addon(project_dir)
+        before = conf.read_text()
+        self._spawned(monkeypatch)
+        with client.websocket_connect(f"/ws/docker/{gui_action}") as ws:
+            while not ws.receive_text().startswith("\x00exit:"):
+                pass
+        gui_synced = conf.read_text() != before
+
+        conf.write_text(before)
+        monkeypatch.setattr(docker_cli, "ensure_docker_installed", lambda: None)
+        monkeypatch.setattr(docker_cli, "run_compose", lambda *a, **k: 0)
+        monkeypatch.setattr(docker_cli.subprocess, "run", lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0))
+        CliRunner().invoke(docker_cli.docker, cli_args) if cli_args[0] != "build" else CliRunner().invoke(
+            docker_cli.build, cli_args[1:]
+        )
+        cli_synced = conf.read_text() != before
+
+        assert gui_synced == cli_synced
 
 
 class TestOdooUpdateWebSocket:
@@ -406,12 +587,7 @@ class TestOdooUpdateWebSocket:
         """RF2: addons_path is synced even when module/db turn out invalid."""
         from rocketdoo.core.addons_path import CONTAINER_ADDONS_ROOT
 
-        mod = project_dir / "addons" / "oca" / "mod"
-        mod.mkdir(parents=True)
-        (mod / "__manifest__.py").write_text("{'name': 'x', 'installable': True}\n")
-        config_dir = project_dir / "config"
-        config_dir.mkdir()
-        (config_dir / "odoo.conf").write_text("[options]\naddons_path = /usr/lib/python3/dist-packages/odoo/extra-addons\n")
+        _project_with_nested_addon(project_dir)
 
         with client.websocket_connect("/ws/odoo/update?module=x&db=y") as ws:
             assert ws.receive_text() == f"[rkd] addons_path updated: +{CONTAINER_ADDONS_ROOT}/oca"
@@ -566,6 +742,65 @@ class TestTheGitmanEditorSurvivesTheUsersYaml:
         assert saved.json().get("ok") is True
 
 
+class TestSavingGitmanSyncsTheProject:
+    ODOO = "/usr/lib/python3/dist-packages/odoo"
+
+    def _save(self, client, *names):
+        sources = [{"name": n, "repo": f"https://github.com/OCA/{n}.git", "rev": "18.0"} for n in names]
+        return client.post("/api/gitman", json={"sources": sources}).json()
+
+    def _addons_path(self, project_dir):
+        from rocketdoo.core.odoo_conf import read_addons_path
+
+        return read_addons_path(project_dir / "config" / "odoo.conf")
+
+    def _project(self, project_dir):
+        (project_dir / "config").mkdir()
+        (project_dir / "config" / "odoo.conf").write_text(f"[options]\naddons_path = {self.ODOO}/addons\n")
+
+    def test_a_saved_source_reaches_the_addons_path_and_a_removed_one_leaves(self, client, project_dir):
+        self._project(project_dir)
+
+        body = self._save(client, "web", "sale")
+        assert f"{self.ODOO}/external_addons/web" in self._addons_path(project_dir)
+        assert body["action"] == "updated"
+        assert f"+{self.ODOO}/external_addons/web" in body["changes"]
+
+        self._save(client, "sale")
+        paths = self._addons_path(project_dir)
+        assert f"{self.ODOO}/external_addons/web" not in paths
+        assert f"{self.ODOO}/external_addons/sale" in paths
+
+    def test_the_users_location_survives_a_save(self, client, project_dir):
+        self._project(project_dir)
+        (project_dir / "gitman.yaml").write_text("location: oca_addons\nsources: []\n")
+
+        self._save(client, "web")
+
+        assert f"{self.ODOO}/oca_addons/web" in self._addons_path(project_dir)
+        assert "location: oca_addons" in (project_dir / "gitman.yaml").read_text()
+
+    def test_an_explicit_location_is_written(self, client, project_dir):
+        self._project(project_dir)
+        client.post("/api/gitman", json={"sources": [], "location": "oca_addons"})
+
+        assert "location: oca_addons" in (project_dir / "gitman.yaml").read_text()
+
+    def test_the_response_reports_the_dockerfile(self, client, project_dir):
+        self._project(project_dir)
+        (project_dir / "Dockerfile").write_text(f"#COPY ./gitman.yaml {self.ODOO}/\n#RUN gitman install -r {self.ODOO}/\n")
+
+        assert self._save(client, "web")["dockerfile"] == "patched"
+
+    def test_a_missing_conf_and_dockerfile_do_not_fail_the_save(self, client, project_dir):
+        body = self._save(client, "web")
+
+        assert body["ok"] is True
+        assert body["action"] == "missing"
+        assert body["dockerfile"] == "manual"
+        assert len(body["dockerfile_missing"]) == 2
+
+
 class TestTheGuiDoesNotWriteCredentialsOutsideAProject:
     """The CLI wizards need a `cd` too far to land outside a project; the GUI
     gets there with a button -- /api/workspace/navigate accepts any directory
@@ -685,6 +920,155 @@ class TestInstancesRoundTrip:
         body = response.json()
         assert body["ok"] is True
         assert "vps.host" in body["incomplete"]["stage"]
+
+
+class TestInstancesPatch:
+    """PATCH changes the fields sent and nothing else (#310)."""
+
+    FULL = {
+        "type": "docker",
+        "host": "vps.example.com",
+        "port": 2222,
+        "user": "deploy",
+        "ssh_key": "~/.ssh/id_ed25519",
+        "odoo_version": "18.0",
+        "odoo_tag": "18.0-custom",
+        "domain": "stage.example.com",
+        "email": "ops@example.com",
+        "db_user": "odoo_custom",
+        "db_name": "client_db",
+        "db_version": "15",
+        "admin_passwd": "master-secret",
+        "use_enterprise": True,
+        "use_gitman": True,
+        "gitman_config": "repos.yaml",
+        "pg_profile": "medium",
+        "proxy_mode": True,
+        "remote_path": "/opt/client-stage",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _configured(self, client, project_dir):
+        (project_dir / "Dockerfile").write_text("FROM odoo:18.0\n")
+        (project_dir / "docker-compose.yaml").write_text("services: {}\n")
+        body = {"environments": {"stage": self.FULL, "prod": {**self.FULL, "domain": "prod.example.com"}}}
+        assert client.post("/api/instances/init", json=body).json()["ok"] is True
+        path = project_dir / ".rkd" / "instance.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["environments"]["stage"]["resources"]["workers"] = 3
+        path.write_text(yaml.safe_dump(data))
+        self.path = path
+
+    def _saved(self):
+        return yaml.safe_load(self.path.read_text())["environments"]
+
+    def test_changes_only_what_is_sent(self, client):
+        before = self._saved()
+
+        body = client.patch("/api/instances/stage", json={"domain": "new.example.com"}).json()
+
+        assert body["ok"] is True
+        assert body["changed"] == ["domain"]
+        after = self._saved()
+        assert after["stage"]["domain"] == "new.example.com"
+        after["stage"]["domain"] = before["stage"]["domain"]
+        assert after == before
+
+    def test_a_connection_field_lands_inside_vps(self, client):
+        client.patch("/api/instances/stage", json={"host": "other.example.com", "port": 22})
+
+        vps = self._saved()["stage"]["vps"]
+        assert (vps["host"], vps["port"], vps["user"]) == ("other.example.com", 22, "deploy")
+
+    def test_the_form_names_are_translated(self, client):
+        client.patch("/api/instances/stage", json={"email": "new@example.com"})
+
+        assert self._saved()["stage"]["traefik_email"] == "new@example.com"
+
+    def test_switching_to_password_auth(self, client):
+        body = client.patch(
+            "/api/instances/stage",
+            json={"auth_method": "password", "ssh_key": "", "password_ref": "${INSTANCE_STAGE_PASSWORD}"},
+        ).json()
+
+        assert body["ok"] is True
+        vps = self._saved()["stage"]["vps"]
+        assert (vps["auth_method"], vps["ssh_key"], vps["password"]) == ("password", "", "${INSTANCE_STAGE_PASSWORD}")
+
+    def test_the_response_carries_no_values(self, client):
+        body = client.patch("/api/instances/stage", json={"admin_passwd": "new-master"}).json()
+
+        assert body["ok"] is True
+        assert "new-master" not in str(body)
+        assert self._saved()["stage"]["admin_passwd"] == "new-master"
+
+    @pytest.mark.parametrize(
+        ("env", "payload", "error"),
+        [
+            ("qa", {"domain": "x.example.com"}, "not configured"),
+            ("stage", {}, "Nothing to change"),
+            ("stage", {"remote_path": "/opt/a b"}, "remote_path"),
+            ("stage", {"pg_profile": "huge"}, "pg_profile"),
+            ("stage", {"password_ref": "secret"}, "ssh_key"),
+            ("stage", {"domain": None}, "null is not a value"),
+            ("stage", {"db_user": "bad name;x"}, "PostgreSQL identifier"),
+        ],
+    )
+    def test_a_rejected_patch_writes_nothing(self, client, env, payload, error):
+        before = self.path.read_text()
+
+        body = client.patch(f"/api/instances/{env}", json=payload).json()
+
+        assert body["ok"] is False
+        assert error in body["error"]
+        assert self.path.read_text() == before
+
+    def test_an_unknown_field_is_refused(self, client):
+        before = self.path.read_text()
+
+        response = client.patch("/api/instances/stage", json={"domian": "x.example.com"})
+
+        assert response.status_code == 422
+        assert self.path.read_text() == before
+
+    def test_explicit_derived_values_are_kept(self, client):
+        client.patch("/api/instances/stage", json={"odoo_version": "19.0", "db_user": "odoo_new", "type": "native"})
+
+        stage = self._saved()["stage"]
+        assert (stage["odoo_tag"], stage["db_name"], stage["remote_path"]) == (
+            "18.0-custom",
+            "client_db",
+            "/opt/client-stage",
+        )
+
+    def test_derived_values_follow_their_source(self, client):
+        assert client.post("/api/instances/init", json={"environments": {"qa": {"host": "h"}}}).json()["ok"] is True
+
+        body = client.patch("/api/instances/qa", json={"odoo_version": "19.0", "db_user": "odoo_new", "type": "native"})
+
+        qa = self._saved()["qa"]
+        assert (qa["odoo_tag"], qa["remote_path"]) == ("19.0", "/opt/odoo/extra-addons")
+        assert {"odoo_tag", "remote_path"} <= set(body.json()["changed"])
+
+    def test_the_database_name_does_not_follow_the_role(self, client):
+        """db_name names the data: a new role must not point Odoo at another database."""
+        assert client.post("/api/instances/init", json={"environments": {"qa": {"host": "h"}}}).json()["ok"] is True
+
+        client.patch("/api/instances/qa", json={"db_user": "odoo_new"})
+
+        qa = self._saved()["qa"]
+        assert (qa["db_user"], qa["db_name"]) == ("odoo_new", "odoo_qa")
+
+    def test_refuses_outside_a_project(self, client, project_dir):
+        (project_dir / "Dockerfile").unlink()
+        (project_dir / "docker-compose.yaml").unlink()
+        before = self.path.read_text()
+
+        body = client.patch("/api/instances/stage", json={"domain": "x.example.com"}).json()
+
+        assert body["ok"] is False
+        assert "No Rocketdoo project" in body["error"]
+        assert self.path.read_text() == before
 
 
 class TestCORSPolicy:
@@ -1217,6 +1601,47 @@ class TestInstanceDeployEndpoint:
         assert "is not configured in instance.yaml" in body["error"]
         assert "project_path" not in fake_deployer
 
+    def _password_environment(self, project_dir, password):
+        (project_dir / ".rkd" / "instance.yaml").write_text(
+            "environments:\n  stage:\n    type: docker\n    vps:\n      host: vps.example.com\n"
+            f"      auth_method: password\n      password: '{password}'\n"
+        )
+
+    @pytest.mark.parametrize("password", ["${INSTANCE_STAGE_PASSWORD}", ""])
+    def test_a_missing_password_answers_without_prompting(self, client, project_dir, fake_deployer, monkeypatch, password):
+        from rocketdoo.core.instance import ssh_utils
+
+        monkeypatch.delenv("INSTANCE_STAGE_PASSWORD", raising=False)
+        monkeypatch.setattr(ssh_utils, "getpass", lambda *a, **k: pytest.fail("getpass must not run"), raising=False)
+        self._password_environment(project_dir, password)
+
+        body = client.post("/api/instances/deploy", json={"env": "stage"}).json()
+
+        assert body["ok"] is False
+        assert body["env"] == "stage"
+        assert "project_path" not in fake_deployer
+        if password:
+            assert "INSTANCE_STAGE_PASSWORD" in body["error"]
+
+    def test_an_exported_password_reaches_the_deployer(self, client, project_dir, fake_deployer, monkeypatch):
+        monkeypatch.setenv("INSTANCE_STAGE_PASSWORD", "secret")
+        self._password_environment(project_dir, "${INSTANCE_STAGE_PASSWORD}")
+
+        body = client.post("/api/instances/deploy", json={"env": "stage"}).json()
+
+        assert body["ok"] is True
+        assert fake_deployer["project_path"] == project_dir
+
+
+class TestDiscoverDepth:
+    @pytest.mark.parametrize(("depth", "status"), [(7, 422), (-1, 422), (6, 200), (0, 200)])
+    def test_max_depth_is_bounded(self, client, tmp_path, depth, status):
+        response = client.post("/api/workspace/discover", json={"base_dir": str(tmp_path), "max_depth": depth})
+
+        assert response.status_code == status
+        if status == 200:
+            assert response.json()["base_dir"] == str(tmp_path)
+
 
 class TestStaticAssets:
     """The SPA's own assets are served by the app, not fetched from a CDN (#296).
@@ -1252,6 +1677,47 @@ class TestStaticAssets:
     def test_an_unknown_static_path_is_not_answered_with_the_page(self, client):
         assert client.get("/static/no-such-asset.js").status_code == 404
 
+    def test_a_nested_static_path_is_a_404(self, client):
+        assert client.get("/static/a/b.js").status_code == 404
+
+    def test_an_unregistered_api_path_is_a_json_404(self, client, app):
+        response = client.get("/api/nope", headers={"X-RKD-Token": app.state.rkd_token})
+
+        assert response.status_code == 404
+        assert response.json() == {"error": "Not found"}
+
+    @pytest.mark.parametrize("path", ["/", "/dashboard", "/static/vue.global.prod.js"])
+    def test_a_matching_etag_answers_304_and_another_answers_200(self, client, path):
+        etag = client.get(path).headers["etag"]
+
+        assert client.get(path, headers={"If-None-Match": etag}).status_code == 304
+        assert client.get(path, headers={"If-None-Match": '"other"'}).status_code == 200
+        assert client.get(path, headers={"If-None-Match": "*"}).status_code == 200
+
+    def test_the_page_is_served_with_the_threadpool_exhausted(self, app):
+        import anyio
+        import anyio.to_thread
+        import httpx
+
+        async def main():
+            limiter = anyio.to_thread.current_default_thread_limiter()
+            limiter.total_tokens = 1
+            holder = object()
+            await limiter.acquire_on_behalf_of(holder)
+            try:
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+                    with anyio.fail_after(5):
+                        statuses = [
+                            (await http.get(path)).status_code
+                            for path in ("/", "/dashboard", "/static/vue.global.prod.js", "/health")
+                        ]
+            finally:
+                limiter.release_on_behalf_of(holder)
+            return statuses
+
+        assert anyio.run(main) == [200, 200, 200, 200]
+
 
 class TestInstanceSeedDatabase:
     @pytest.fixture(autouse=True)
@@ -1266,6 +1732,15 @@ class TestInstanceSeedDatabase:
         payload = {"environments": {"stage": self._env(seed_database="dev")}}
         assert client.post("/api/instances/init", json=payload).json()["ok"] is True
         assert client.get("/api/instances").json()["instances"][0]["seed_database"] == "dev"
+
+    def test_an_unusable_remote_path_is_rejected_and_nothing_is_saved(self, client, project_dir):
+        body = client.post(
+            "/api/instances/init", json={"environments": {"stage": self._env(remote_path="/opt/mi odoo")}}
+        ).json()
+
+        assert body["ok"] is False
+        assert "remote_path" in body["error"]
+        assert not (project_dir / ".rkd" / "instance.yaml").exists()
 
     def test_an_environment_without_the_field_still_works(self, client):
         client.post("/api/instances/init", json={"environments": {"stage": self._env()}})
@@ -1311,3 +1786,647 @@ class TestInstanceSeedDatabase:
         monkeypatch.setattr(deployer_docker, "DockerInstanceDeployer", Seeding)
         client.post("/api/instances/init", json={"environments": {"stage": self._env(seed_database="dev")}})
         assert client.post("/api/instances/deploy", json={"env": "stage"}).json()["checks"] == [warning]
+
+
+class TestNoHandlerBlocksTheEventLoop:
+    """FastAPI runs a `def` handler in the threadpool and an `async def` one on
+    the event loop. A handler declared `async def` that does blocking work —
+    subprocess, SSH, a filesystem walk — freezes the loop for its whole
+    duration: no other request advances, **including the log WebSockets** the
+    GUI depends on (#287).
+
+    Every handler under gui/api/ does blocking work and none of them awaits
+    anything, so the rule is simple: there are no `async def` handlers there.
+    `server.py` is excluded — its WebSocket handlers await for real.
+    """
+
+    @staticmethod
+    def _async_defs(path: Path) -> list[str]:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        return [
+            f"{path.name}:{node.lineno} {node.name}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef)
+            and not any(isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith)) for n in ast.walk(node))
+        ]
+
+    def test_no_async_handler_without_await(self):
+        # rglob, so a gui/api/<subpackage>/ added later is covered too.
+        api = Path(__file__).resolve().parents[1] / "rocketdoo" / "gui" / "api"
+        offenders = sorted(name for f in sorted(api.rglob("*.py")) for name in self._async_defs(f))
+
+        assert offenders == [], (
+            f"declared async def but awaits nothing, so it blocks the event loop while it runs: {offenders}. Drop the `async`."
+        )
+
+    def test_the_websocket_handlers_are_still_async(self):
+        """The guard above must not push someone into making these sync.
+
+        A sync WebSocket handler does not work at all. Dropping only the
+        `async` is already a SyntaxError while the awaits are there, so what
+        this covers is the non-trivial version -- dropping the awaits and the
+        `async` together -- plus the inventory: adding or removing a WebSocket
+        handler has to be deliberate. It names them by decorator rather than
+        asserting that *something* in the file awaits, which the token
+        middleware and a module-level helper satisfy on their own.
+        """
+        server = Path(__file__).resolve().parents[1] / "rocketdoo" / "gui" / "server.py"
+        tree = ast.parse(server.read_text(encoding="utf-8"), filename=str(server))
+        handlers = {
+            node.name: node
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef))
+            and any(_called_name(d.func) == "websocket" for d in node.decorator_list if isinstance(d, ast.Call))
+        }
+
+        assert set(handlers) == {"ws_docker_action", "ws_odoo_update", "ws_logs", "ws_instance_import"}
+        sync = sorted(name for name, node in handlers.items() if not isinstance(node, ast.AsyncFunctionDef))
+        assert sync == [], f"a sync WebSocket handler does not work: {sync}"
+
+
+class TestTheDeployRunEndpoint:
+    """`POST /api/deploy/run` never worked and nobody noticed (#322).
+
+    It called `config_manager.load_config()`, a method that does not exist, and
+    the module's broad `except` turned the AttributeError into a 200 with
+    `{"ok": false}` — the same shape #279 found in the instance deploy. Behind
+    that first failure sat two more: `ModuleScanner(base_path=...)` (the
+    parameter is `addons_path`) and passing module *names* where
+    `prepare_modules()` takes dicts.
+
+    And it called `deploy_modules()` direct, skipping what `execute()` does
+    before it: validate the configuration, check connectivity, and roll back.
+    """
+
+    @staticmethod
+    def _target(ssh_key: str, **overrides) -> dict:
+        target = {
+            "type": "vps",
+            "enabled": True,
+            "connection": {"host": "1.2.3.4", "port": 22, "user": "root", "ssh_key": ssh_key},
+            "deployment_type": "docker",
+            "docker": {"container_name": "odoo", "compose_path": "/opt/odoo", "addons_mount": "/mnt/extra-addons"},
+        }
+        target.update(overrides)
+        return target
+
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        """A project whose ssh_key path is inside tmp_path, so the outcome does
+        not depend on what happens to exist in the real ~/.ssh/."""
+        import yaml
+
+        (tmp_path / "Dockerfile").write_text("FROM odoo:18.0\n")
+        (tmp_path / "docker-compose.yaml").write_text("services: {}\n")
+        (tmp_path / ".rkd").mkdir()
+        self.key = tmp_path / "deploy_key"
+        (tmp_path / ".rkd" / "deploy.yaml").write_text(
+            yaml.safe_dump({"modules": {"base_path": "addons"}, "targets": {"prod": self._target(str(self.key))}})
+        )
+        mod = tmp_path / "addons" / "mi_modulo"
+        mod.mkdir(parents=True)
+        (mod / "__init__.py").write_text("")
+        (mod / "__manifest__.py").write_text(
+            "{'name': 'Mi Modulo', 'version': '1.0', 'installable': True, 'depends': ['base']}"
+        )
+        monkeypatch.chdir(tmp_path)
+        return tmp_path
+
+    @pytest.fixture
+    def no_ssh(self, monkeypatch):
+        """execute() reaches pre_deploy_check() once the config validates, and
+        that is a real ssh with a 300 s timeout. Tests that are not about
+        connectivity stop there."""
+        from rocketdoo.core.deploy import vps
+
+        monkeypatch.setattr(vps.VPSDeployer, "pre_deploy_check", lambda self: False)
+        return monkeypatch
+
+    @staticmethod
+    def _run(**body):
+        from rocketdoo.gui.api.deploy_ops import DeployRunRequest, deploy_run
+
+        return deploy_run(DeployRunRequest(target=body.pop("target", "prod"), **body))
+
+    def test_it_runs_at_all(self, project):
+        # The regression that matters: any answer other than the AttributeError
+        # the endpoint used to hand back for every single call.
+        self.key.write_text("private")
+
+        answer = self._run(dry_run=True)
+
+        assert "has no attribute" not in str(answer.get("error", ""))
+        assert answer == {
+            "ok": True,
+            "dry_run": True,
+            "errors": [],
+            "message": "deploy.yaml is valid for this target (connectivity not checked).",
+        }
+
+    def test_every_failure_carries_the_key_the_spa_reads(self, project, no_ssh):
+        """index.html reads `r.error`, not `r.message`.
+
+        Every failure coming out of execute() answered with `message` only, so
+        the panel printed a literal `✗ undefined` and the toast fell back to
+        the generic one. This is the shape the SPA depends on, pinned.
+        """
+        self.key.write_text("private")
+        answers = [
+            self._run(target="nope", dry_run=True),
+            self._run(dry_run=False, modules=["no_existe"]),
+            self._run(dry_run=False),
+        ]
+
+        for answer in answers:
+            assert answer["ok"] is False
+            assert answer.get("error"), f"no `error` key for the SPA to render: {answer}"
+
+    def test_the_dry_run_sees_a_missing_key(self, project):
+        # Without this, creating a target from the GUI (which defaults ssh_key
+        # to "") gave a green dry run and then a failed deploy.
+        answer = self._run(dry_run=True)
+
+        assert answer["ok"] is False
+        assert "SSH key not found" in answer["errors"][0]
+        assert str(self.key) in answer["errors"][0]
+
+    def test_the_dry_run_judges_only_the_target_asked_for(self, project):
+        # A broken sibling is not a reason to refuse a target that is fine.
+        import yaml
+
+        config = yaml.safe_load((project / ".rkd" / "deploy.yaml").read_text())
+        config["targets"]["broken"] = {"type": "vps", "connection": {"user": "root"}}
+        (project / ".rkd" / "deploy.yaml").write_text(yaml.safe_dump(config))
+        self.key.write_text("private")
+
+        assert self._run(dry_run=True)["ok"] is True
+        assert self._run(target="broken", dry_run=True)["ok"] is False
+
+    def test_it_goes_through_execute(self, project, monkeypatch):
+        from rocketdoo.core.deploy import vps
+        from rocketdoo.core.deploy.base import DeploymentResult
+
+        self.key.write_text("private")
+        calls = {}
+
+        def _execute(self, modules):
+            calls["modules"] = modules
+            return DeploymentResult(success=True, message="ok")
+
+        monkeypatch.setattr(vps.VPSDeployer, "execute", _execute)
+        monkeypatch.setattr(
+            vps.VPSDeployer,
+            "deploy_modules",
+            lambda self, modules: pytest.fail("deploy_modules called directly: execute() is the entry point"),
+        )
+
+        answer = self._run(dry_run=False)
+
+        assert answer["ok"] is True
+        # dicts, not names: prepare_modules() reads the path out of each one.
+        assert [m["name"] for m in calls["modules"]] == ["mi_modulo"]
+        assert all(isinstance(m, dict) for m in calls["modules"])
+
+    def test_the_answer_carries_the_deployers_own_chronology(self, project, no_ssh):
+        """execute() says which step failed, never why. Without the logs the
+        GUI user gets a verdict and no diagnosis, since the server's stdout is
+        not theirs to read."""
+        self.key.write_text("private")
+
+        answer = self._run(dry_run=False)
+
+        assert answer["logs"], "the deployer's log is the only diagnosis the GUI can show"
+        assert any("Validating" in entry["message"] for entry in answer["logs"])
+        assert answer["message"] == "Pre-deploy check failed"
+
+    def test_a_bad_configuration_is_rejected_like_the_cli_does(self, project):
+        # The key file does not exist, so execute() stops at validate_config()
+        # with the same message `rkd deploy run` gives.
+        answer = self._run(dry_run=False)
+
+        assert answer["ok"] is False
+        assert answer["message"] == "Invalid configuration"
+
+    def test_an_unknown_module_is_named(self, project, no_ssh):
+        self.key.write_text("private")
+
+        answer = self._run(dry_run=False, modules=["no_existe"])
+
+        assert answer["ok"] is False
+        assert "no_existe" in answer["error"]
+
+    def test_no_installable_modules_is_said_plainly(self, project, no_ssh):
+        self.key.write_text("private")
+        (project / "addons" / "mi_modulo" / "__manifest__.py").write_text("{'name': 'x', 'installable': False}")
+
+        answer = self._run(dry_run=False)
+
+        assert answer["ok"] is False
+        assert "No installable modules" in answer["error"]
+
+    def test_a_dry_run_never_builds_the_deployer(self, project, monkeypatch):
+        """VPSDeployer's constructor calls getpass() with password auth and no
+        exported variable, which from the GUI prompts on the *server's*
+        terminal and persists what is typed. A simulation must not do that."""
+        from rocketdoo.core.deploy import vps
+
+        self.key.write_text("private")
+        monkeypatch.setattr(
+            vps.VPSDeployer,
+            "__init__",
+            lambda *a, **k: pytest.fail("a dry run must not construct the deployer"),
+        )
+
+        assert self._run(dry_run=True)["ok"] is True
+
+    def test_password_auth_without_the_variable_is_refused_before_prompting(self, project, monkeypatch):
+        """Otherwise the constructor calls getpass() on the server's terminal:
+        the thread blocks on /dev/tty for good, the SPA's fetch has no timeout,
+        and whatever someone types gets persisted under .rkd/secrets/."""
+        import yaml
+
+        from rocketdoo.core.deploy import vps
+
+        config = yaml.safe_load((project / ".rkd" / "deploy.yaml").read_text())
+        config["targets"]["prod"]["connection"] = {
+            "host": "1.2.3.4",
+            "port": 22,
+            "user": "root",
+            "password": "${NOT_EXPORTED_ANYWHERE}",
+        }
+        (project / ".rkd" / "deploy.yaml").write_text(yaml.safe_dump(config))
+        monkeypatch.delenv("NOT_EXPORTED_ANYWHERE", raising=False)
+        monkeypatch.setattr(vps, "getpass", lambda *a: pytest.fail("the GUI has no terminal to ask on"))
+
+        answer = self._run(dry_run=False)
+
+        assert answer["ok"] is False
+        assert "NOT_EXPORTED_ANYWHERE" in answer["error"]
+
+    def test_skip_backup_reaches_the_deployer(self, project, monkeypatch):
+        # The SPA sends these two flags and the handler used to ignore them.
+        from rocketdoo.core.deploy import vps
+        from rocketdoo.core.deploy.base import DeploymentResult
+
+        self.key.write_text("private")
+        seen = {}
+        original = vps.VPSDeployer.__init__
+
+        def _init(self, target_name, config, project_path, **kwargs):
+            seen["backup"] = config.get("backup")
+            seen["validations"] = config.get("validations")
+            seen["deploy_config"] = kwargs.get("deploy_config")
+            original(self, target_name, config, project_path, **kwargs)
+
+        monkeypatch.setattr(vps.VPSDeployer, "__init__", _init)
+        monkeypatch.setattr(vps.VPSDeployer, "execute", lambda self, m: DeploymentResult(success=True, message="ok"))
+
+        self._run(dry_run=False, skip_backup=True, skip_validation=True)
+
+        assert seen["backup"] == {"enabled": False}
+        assert seen["validations"] == {}
+
+    def test_the_whole_yaml_reaches_the_deployer(self, project, monkeypatch):
+        import yaml
+
+        from rocketdoo.core.deploy import vps
+        from rocketdoo.core.deploy.base import DeploymentResult
+
+        self.key.write_text("private")
+        yaml_config = yaml.safe_load((project / ".rkd" / "deploy.yaml").read_text())
+        seen = {}
+        original = vps.VPSDeployer.__init__
+
+        def _init(self, target_name, config, project_path, **kwargs):
+            seen["deploy_config"] = kwargs.get("deploy_config")
+            original(self, target_name, config, project_path, **kwargs)
+
+        monkeypatch.setattr(vps.VPSDeployer, "__init__", _init)
+        monkeypatch.setattr(vps.VPSDeployer, "execute", lambda self, m: DeploymentResult(success=True, message="ok"))
+
+        self._run(dry_run=False)
+
+        assert seen["deploy_config"] == yaml_config
+
+    def test_an_unknown_target_is_named(self, project):
+        answer = self._run(target="nope", dry_run=True)
+
+        assert answer["ok"] is False
+        assert "nope" in answer["error"]
+
+    def test_a_non_vps_target_says_so(self, project):
+        import yaml
+
+        config = yaml.safe_load((project / ".rkd" / "deploy.yaml").read_text())
+        config["targets"]["sh"] = {"type": "odoo-sh", "odoo_sh": {"project_id": "x", "branch": "main"}}
+        (project / ".rkd" / "deploy.yaml").write_text(yaml.safe_dump(config))
+
+        answer = self._run(target="sh", dry_run=True)
+
+        assert answer["ok"] is False
+        assert "odoo-sh" in answer["error"]
+
+    def test_a_missing_deploy_yaml_says_so(self, project):
+        (project / ".rkd" / "deploy.yaml").unlink()
+
+        answer = self._run(dry_run=True)
+
+        assert answer["ok"] is False
+        assert "deploy init" in answer["error"]
+
+
+class TestTheDeployValidateEndpoint:
+    """`POST /api/deploy/validate` had the exact same bug, twenty lines below
+    the one #322 was about, and no test at all (#322 review).
+
+    `ModuleScanner(base_path=...)` raised a TypeError on every single call, and
+    the broad `except` turned it into a 200 the SPA renders as a red
+    "Validation errors" card with an empty list -- for every project, including
+    one with no errors.
+    """
+
+    @pytest.fixture
+    def addons(self, tmp_path, monkeypatch):
+        mod = tmp_path / "addons" / "sano"
+        mod.mkdir(parents=True)
+        (mod / "__init__.py").write_text("")
+        # name, version, depends and data: the four fields OdooModule.validate() wants.
+        (mod / "__manifest__.py").write_text("{'name': 'Sano', 'version': '1.0', 'depends': ['base'], 'data': []}")
+        monkeypatch.chdir(tmp_path)
+        return tmp_path
+
+    @staticmethod
+    def _validate():
+        from rocketdoo.gui.api.deploy_ops import deploy_validate
+
+        return deploy_validate()
+
+    def test_a_healthy_project_comes_back_clean(self, addons):
+        answer = self._validate()
+
+        assert "unexpected keyword argument" not in str(answer.get("error", ""))
+        assert answer == {"ok": True, "errors": {}, "total": 1}
+
+    def test_a_broken_manifest_is_named(self, addons):
+        broken = addons / "addons" / "roto"
+        broken.mkdir()
+        (broken / "__init__.py").write_text("")
+        (broken / "__manifest__.py").write_text("{'version': '1.0'}")
+
+        answer = self._validate()
+
+        assert answer["ok"] is False
+        assert "roto" in answer["errors"]
+
+    def test_no_addons_directory_is_not_an_error_shape(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+
+        answer = self._validate()
+
+        assert answer["total"] == 0
+        assert "unexpected keyword argument" not in str(answer.get("error", ""))
+
+
+def _instances(root, prod_vps=None):
+    vps = {"host": "h", "user": "u", "port": 22, "auth_method": "ssh_key", "ssh_key": "~/.ssh/k"}
+    environments = {
+        "stage": {"type": "docker", "vps": vps, "odoo_version": "18.0"},
+        "prod": {"type": "docker", "vps": prod_vps or vps, "odoo_version": "18.0"},
+    }
+    (root / ".rkd").mkdir(exist_ok=True)
+    (root / ".rkd" / "instance.yaml").write_text(yaml.safe_dump({"environments": environments}))
+
+
+class TestBuildImportCommand:
+    @pytest.fixture(autouse=True)
+    def _yaml(self, project_dir):
+        _instances(project_dir)
+        self.root = project_dir
+
+    def _build(self, env="stage", from_env="prod", file="", dry_run=False):
+        from rocketdoo.gui.api.instances import build_import_command
+
+        return build_import_command(self.root, env, from_env, file, dry_run)
+
+    def test_from_env(self):
+        cmd, error = self._build()
+        assert error == ""
+        assert cmd[0] == sys.executable and cmd[-1] == "--yes"
+        assert cmd[cmd.index("--from-env") + 1] == "prod" and "--dry-run" not in cmd
+        assert cmd[cmd.index("--env") + 1] == "stage"
+
+    def test_file_and_dry_run(self):
+        dump = self.root / "b.dump"
+        dump.write_bytes(b"PGDMP")
+        cmd, error = self._build(from_env="", file=str(dump), dry_run=True)
+        assert error == ""
+        assert cmd[cmd.index("--file") + 1] == str(dump) and "--dry-run" in cmd and "--from-env" not in cmd
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"env": "qa"},
+            {"from_env": "qa"},
+            {"from_env": "stage"},
+            {"from_env": ""},
+            {"from_env": "", "file": "relative.sql"},
+            {"from_env": "", "file": "/does/not/exist.sql"},
+        ],
+    )
+    def test_rejections(self, kwargs, monkeypatch):
+        (self.root / "relative.sql").write_text("SELECT 1;")
+        monkeypatch.chdir(self.root)
+        cmd, error = self._build(**kwargs)
+        assert cmd is None and error
+
+    def test_only_stage_and_prod_are_accepted_even_if_the_yaml_declares_others(self):
+        data = yaml.safe_load((self.root / ".rkd" / "instance.yaml").read_text())
+        data["environments"]["qa"] = data["environments"]["stage"]
+        (self.root / ".rkd" / "instance.yaml").write_text(yaml.safe_dump(data))
+        assert self._build(env="qa", from_env="prod")[0] is None
+        assert self._build(env="stage", from_env="qa")[0] is None
+
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [
+            (r'"C:\Users\me\Downloads\prod 1.zip"', "/mnt/c/Users/me/Downloads/prod 1.zip"),
+            ("D:/backups/db.dump", "/mnt/d/backups/db.dump"),
+            ("  /home/me/db.sql  ", "/home/me/db.sql"),
+            ("relative.sql", "relative.sql"),
+        ],
+    )
+    def test_local_path(self, raw, expected):
+        from rocketdoo.gui.api.instances import local_path
+
+        assert local_path(raw) == expected
+
+    def test_a_windows_path_reaches_the_cli_as_its_wsl_path(self, monkeypatch):
+        from rocketdoo.gui.api import instances
+
+        dump = self.root / "b.dump"
+        dump.write_bytes(b"PGDMP")
+        monkeypatch.setattr(instances, "local_path", lambda raw: str(dump) if raw == r"C:\b.dump" else raw)
+        cmd, error = self._build(from_env="", file=r"C:\b.dump")
+        assert error == "" and cmd[cmd.index("--file") + 1] == str(dump)
+
+    def test_a_missing_file_names_the_path_it_looked_for(self):
+        cmd, error = self._build(from_env="", file=r"C:\nope\db.zip")
+        assert cmd is None and "/mnt/c/nope/db.zip" in error
+
+    def test_two_sources_are_rejected(self):
+        dump = self.root / "b.sql"
+        dump.write_text("x")
+        assert self._build(file=str(dump))[0] is None
+
+    def test_a_missing_instance_yaml(self, tmp_path_factory):
+        from rocketdoo.gui.api.instances import build_import_command
+
+        empty = tmp_path_factory.mktemp("empty")
+        assert build_import_command(empty, "stage", "prod", "", False)[0] is None
+
+    def test_a_password_variable_that_is_not_exported_names_the_variable(self, monkeypatch):
+        monkeypatch.delenv("INSTANCE_PROD_PASSWORD", raising=False)
+        _instances(self.root, {"host": "h", "user": "u", "auth_method": "password", "password": "${INSTANCE_PROD_PASSWORD}"})
+        cmd, error = self._build(env="prod", from_env="stage")
+        assert cmd is None and "INSTANCE_PROD_PASSWORD" in error and "rkd gui" in error
+        monkeypatch.setenv("INSTANCE_PROD_PASSWORD", "x")
+        assert self._build(env="prod", from_env="stage")[0] is not None
+
+    def test_the_source_password_is_checked_too(self, monkeypatch):
+        monkeypatch.delenv("INSTANCE_PROD_PASSWORD", raising=False)
+        _instances(self.root, {"host": "h", "user": "u", "auth_method": "password", "password": "${INSTANCE_PROD_PASSWORD}"})
+        assert "INSTANCE_PROD_PASSWORD" in self._build(env="stage", from_env="prod")[1]
+
+
+class _Out:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    async def readline(self):
+        return self.chunks.pop(0) if self.chunks else b""
+
+    async def read(self, n):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+class _Proc:
+    def __init__(self, chunks=()):
+        self.stdout = _Out(chunks)
+        self.returncode = None
+        self.killed = False
+
+    async def wait(self):
+        self.returncode = 0
+        return 0
+
+    def kill(self):
+        self.killed = True
+
+
+class TestImportWebSocket:
+    def test_it_launches_detached_without_stdin(self, client, project_dir, monkeypatch):
+        _instances(project_dir)
+        seen = {}
+
+        async def fake(*args, **kwargs):
+            seen.update(kwargs)
+            return _Proc()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
+
+        with client.websocket_connect("/ws/instance/import-db?env=stage&from_env=prod") as ws:
+            while not ws.receive_text().startswith("\x00exit:"):
+                pass
+
+        assert seen["start_new_session"] is True and seen["stdin"] == asyncio.subprocess.DEVNULL
+
+    def test_a_failed_validation_does_not_launch(self, client, project_dir, monkeypatch):
+        _instances(project_dir)
+
+        async def fake(*args, **kwargs):
+            raise AssertionError("launched")
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
+
+        with client.websocket_connect("/ws/instance/import-db?env=stage&from_env=stage") as ws:
+            assert ws.receive_text().startswith("[error]")
+            assert ws.receive_text() == "\x00exit:1"
+
+
+class TestOneImportPerEnvironment:
+    def test_a_second_import_into_the_same_environment_is_refused_until_the_first_ends(self, client, project_dir, monkeypatch):
+        import threading
+        import time
+
+        _instances(project_dir)
+        release = threading.Event()
+        launched = []
+
+        class _Hanging(_Proc):
+            async def readline(self):
+                for _ in range(300):
+                    if release.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                return b""
+
+        async def fake(*args, **kwargs):
+            proc = _Proc()
+            proc.stdout = _Out([])
+            proc.stdout.readline = _Hanging().readline
+            launched.append(args)
+            return proc
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
+        url = "/ws/instance/import-db?env=stage&from_env=prod"
+
+        with client.websocket_connect(url) as first:
+            time.sleep(0.1)
+            with client.websocket_connect(url) as second:
+                assert second.receive_text() == "[error] an import into stage is already running"
+                assert second.receive_text() == "\x00exit:1"
+            assert len(launched) == 1
+            with client.websocket_connect("/ws/instance/import-db?env=prod&from_env=stage") as other:
+                time.sleep(0.1)
+                assert len(launched) == 2
+                release.set()
+                while not other.receive_text().startswith("\x00exit:"):
+                    pass
+            while not first.receive_text().startswith("\x00exit:"):
+                pass
+
+        for _ in range(40):
+            with client.websocket_connect(url) as again:
+                if not again.receive_text().startswith("[error]"):
+                    break
+            time.sleep(0.05)
+        assert len(launched) == 3
+
+
+class _Socket:
+    async def send_text(self, text):
+        raise WebSocketDisconnect()
+
+    async def close(self):
+        pass
+
+
+class TestStreamProcessDetach:
+    def _run(self, monkeypatch, detach):
+        from rocketdoo.gui.server import _stream_process
+
+        proc = _Proc([b"one\n", b"two\n", b"three\n"])
+
+        async def fake(*args, **kwargs):
+            return proc
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake)
+        asyncio.run(_stream_process(_Socket(), ["x"], timeout=None, detach=detach))
+        return proc
+
+    def test_a_detached_process_is_drained_not_killed(self, monkeypatch):
+        proc = self._run(monkeypatch, detach=True)
+        assert proc.killed is False and proc.stdout.chunks == [] and proc.returncode == 0
+
+    def test_without_detach_it_is_still_killed(self, monkeypatch):
+        assert self._run(monkeypatch, detach=False).killed is True

@@ -65,7 +65,7 @@ def vps_postgres_script(*, db_user: str, password: str | None, version: str = ""
         'conf_dir="/etc/postgresql/$ver/main"',
         '$SUDO test -d "$conf_dir" || { echo "No cluster in $conf_dir (expected the Debian layout)" >&2; exit 1; }',
         'echo "pg_version=$ver"',
-        f'[ "$ver" -ge 14 ] 2>/dev/null && auth=scram-sha-256 || auth=md5',
+        '[ "$ver" -ge 14 ] 2>/dev/null && auth=scram-sha-256 || auth=md5',
         # 2. listen on the Docker bridge gateway
         "gw=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null </dev/null || true)",
         '[ -n "$gw" ] || gw=172.17.0.1',
@@ -94,8 +94,8 @@ def vps_postgres_script(*, db_user: str, password: str | None, version: str = ""
         f"  printf '[Unit]\\nAfter=docker.service\\n' | $SUDO tee {SYSTEMD_DROPIN} >/dev/null",
         "  $SUDO systemctl daemon-reload || true",
         "fi",
-        f'if [ "$restart" = yes ]; then $SUDO systemctl restart "postgresql@$ver-main" || $SUDO pg_ctlcluster "$ver" main restart; echo pg_restarted=yes;',
-        f'elif [ "$reload" = yes ]; then $SUDO systemctl reload "postgresql@$ver-main" || $SUDO pg_ctlcluster "$ver" main reload; fi',
+        'if [ "$restart" = yes ]; then $SUDO systemctl restart "postgresql@$ver-main" || $SUDO pg_ctlcluster "$ver" main restart; echo pg_restarted=yes;',
+        'elif [ "$reload" = yes ]; then $SUDO systemctl reload "postgresql@$ver-main" || $SUDO pg_ctlcluster "$ver" main reload; fi',
         "$SUDO systemctl enable postgresql >/dev/null 2>&1 || true",
         # UFW's default INPUT policy drops container -> host traffic.
         "if command -v ufw >/dev/null 2>&1 && $SUDO ufw status 2>/dev/null | grep -q '^Status: active'; then",
