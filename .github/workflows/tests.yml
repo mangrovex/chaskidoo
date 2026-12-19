@@ -30,10 +30,10 @@ jobs:
         run: brew install nginx
 
       - name: Install
-        run: python -m pip install -e . pytest
+        run: python -m pip install -e '.[test]'
 
       - name: Tests
-        run: python -m pytest -v tests/test_manex_fork.py
+        run: python -m pytest -q
 
       - name: CLI smoke test
         shell: bash

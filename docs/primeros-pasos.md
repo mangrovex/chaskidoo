@@ -24,7 +24,8 @@ Sin preguntas, a partir de un perfil:
 
 ```bash
 chk profiles list
-chk init --profile odoo19-ee --db-mode vps --proxy nginx
+chk profiles show odoo19-ce
+chk init --profile odoo19-ce --db-mode vps --proxy nginx
 ```
 
 En ese ejemplo, `--db-mode vps` significa «proponer PostgreSQL en el VPS al configurar stage/prod», no «quitar
@@ -41,8 +42,8 @@ La decisión definitiva de cada despliegue se guarda en `.rkd/instance.yaml`.
 ## Levantar el entorno
 
 ```bash
-chk up          # docker compose up -d
-chk logs        # logs de Odoo
+chk up -d       # en segundo plano; sin -d queda en primer plano
+chk logs -f odoo-cliente-erp
 chk status      # estado de los contenedores
 chk down        # detener y eliminar contenedores
 ```
@@ -51,16 +52,18 @@ Odoo queda en `http://localhost:8069` (o el puerto que elegiste). Tus módulos v
 
 ## Edición Enterprise
 
-Copia el repositorio `odoo/enterprise` de la versión correspondiente en la carpeta `enterprise/` del proyecto.
-Chaskidoo la monta en el contenedor y la pone primero en `addons_path`.
+Enterprise requiere una suscripción y acceso autorizado. Crea el proyecto con `odoo19-ee` y aporta el repositorio
+`odoo/enterprise` de la misma versión en `enterprise/`; Chaskidoo lo monta y lo pone primero en `addons_path`, pero no
+lo incluye ni lo descarga. Usa `chk gitman init` solo para repositorios externos de addons que quieras declarar.
 
 ## Interfaz web
 
 ```bash
-chk gui
+chk gui --open
 ```
 
-Abre una interfaz local para ver proyectos, contenedores, módulos e instancias.
+Abre una interfaz local para ver proyectos, contenedores, módulos e instancias. Sin `--open`, muestra la URL; esa URL
+contiene un token local y no debe publicarse.
 
 ## Depuración con VS Code
 

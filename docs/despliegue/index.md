@@ -27,7 +27,8 @@ chk instance deploy --env stage --dry-run
 ```
 
 Ejecuta las verificaciones previas (Docker y espacio en el VPS, memoria, proxy, acceso a PostgreSQL, repositorios)
-y genera los archivos sin transferir nada.
+y genera los archivos sin transferir nada. El ensayo sí consulta el VPS por SSH; una comprobación bloqueante termina
+con código distinto de cero.
 
 ## 3. Desplegar
 
@@ -63,8 +64,17 @@ Al terminar muestra la URL y dónde está la contraseña del usuario `admin`.
 
 Más detalles en [Proxy](proxy.md).
 
+Usa solo el proxy configurado para el proyecto. Los comandos de Nginx y Traefik se rechazan mutuamente.
+
 ## Partir de una base local
 
 En `chk instance init` puedes elegir restaurar una base de tu entorno local (con su filestore) en lugar de empezar
 de cero. En stage la base se neutraliza: crons, correo saliente y entrante y pasarelas de pago desactivados.
 Un segundo despliegue no vuelve a restaurarla.
+
+Para reemplazar después una base y su filestore existe `chk instance import-db`. Es una operación destructiva:
+realiza un respaldo, revisa su ayuda y pruébala primero en stage; `--from-env` y `--file` son excluyentes.
+
+El código Enterprise no se incluye: debes disponer de una suscripción y aportar `enterprise/` o acceso autorizado al
+repositorio. `.rkd/instance.yaml` puede contener `admin_passwd`; tanto ese archivo como `.rkd/secrets/` son sensibles y
+no deben publicarse.

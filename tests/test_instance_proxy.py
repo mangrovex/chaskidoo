@@ -15,7 +15,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from rocketdoo.core.instance import proxy
+from rocketdoo.core.instance import proxy_traefik as proxy
 from rocketdoo.core.traefik import render_compose, render_traefik_yml
 from rocketdoo.instance_cli import instance
 

@@ -273,7 +273,7 @@ class EnvPatch(BaseModel):
     seed_database: str | None = None
 
 
-_PATCH_ALIASES = {"password_ref": "password", "email": "traefik_email"}
+_PATCH_ALIASES = {"password_ref": "password", "email": "letsencrypt_email"}
 _VPS_FIELDS = {"host", "port", "user", "auth_method", "ssh_key", "password"}
 # A field the model derives from another one, mapped to its source. db_name is
 # left out: equal to db_user it reads the same chosen or derived, and following

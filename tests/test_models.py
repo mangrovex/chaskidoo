@@ -63,7 +63,7 @@ class TestInstanceEnvironmentTolerantReader:
         env = InstanceEnvironment.model_validate(raw)
         assert env.vps.host == "vps.example.com"
         assert env.vps.ssh_key == "~/.ssh/id_ed25519"
-        assert env.traefik_email == "ops@example.com"
+        assert env.letsencrypt_email == "ops@example.com"
 
     def test_both_shapes_produce_the_same_model(self):
         assert InstanceEnvironment.model_validate(NESTED) == InstanceEnvironment.model_validate(FLAT)

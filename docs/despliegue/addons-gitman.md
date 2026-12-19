@@ -60,15 +60,17 @@ COPY ./gitman.yaml /usr/lib/python3/dist-packages/odoo/
 RUN --mount=type=ssh GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new" gitman install -r /usr/lib/python3/dist-packages/odoo/
 ```
 
-La operación es idempotente: si ya están activas no las duplica ni reescribe el archivo. Si el Dockerfile fue sustituido
-por uno personalizado y no contiene las instrucciones administradas por Chaskidoo, el comando conserva el archivo y
-muestra una advertencia para que configures manualmente `COPY gitman.yaml` y `RUN gitman install`.
+La plantilla actual ya contiene las instrucciones condicionales para Gitman y copia las dependencias necesarias; no
+dupliques bloques `COPY`/`RUN`. La operación es idempotente: si ya están activas no las duplica ni reescribe el archivo.
+Si el Dockerfile fue sustituido por uno personalizado y no contiene las instrucciones administradas por Chaskidoo, el
+comando conserva el archivo y muestra una advertencia para que configures manualmente `COPY gitman.yaml` y
+`RUN gitman install`.
 
 Después descarga los repositorios reconstruyendo la imagen:
 
 ```bash
 chk build --rebuild
-chk up
+chk status
 ```
 
 Los proyectos creados con `chk init --profile` incluyen también `install_dependencies.sh`, que el Dockerfile copia

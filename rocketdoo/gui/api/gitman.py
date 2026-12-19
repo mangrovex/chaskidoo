@@ -86,7 +86,11 @@ def save_gitman(body: GitmanSave):
             "action": action,
             "changes": changes,
             "dockerfile": dockerfile,
-            "dockerfile_missing": missing_gitman_dockerfile_lines(root / "Dockerfile") if dockerfile == "manual" else [],
+            "dockerfile_missing": (
+                missing_gitman_dockerfile_lines(root / "Dockerfile")
+                if dockerfile in {"manual", "missing"}
+                else []
+            ),
         }
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=200)

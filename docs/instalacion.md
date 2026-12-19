@@ -9,7 +9,7 @@ Los servidores (VPS) donde despliegas deben ser Debian o Ubuntu con Docker.
     sudo apt update
     sudo apt install pipx rsync openssh-client
     pipx ensurepath
-    pipx install chaskidoo
+    pipx install 'chaskidoo==0.1.4'
     ```
 
     `pipx` crea un entorno virtual exclusivo para Chaskidoo y publica el comando `chk` en tu `PATH`. Cierra y vuelve a
@@ -23,7 +23,7 @@ Los servidores (VPS) donde despliegas deben ser Debian o Ubuntu con Docker.
     ```bash
     brew install pipx
     pipx ensurepath
-    pipx install chaskidoo
+    pipx install 'chaskidoo==0.1.4'
     ```
 
     Docker: Docker Desktop, OrbStack o Colima. `rsync` y `ssh` vienen con macOS.
@@ -36,7 +36,7 @@ Los servidores (VPS) donde despliegas deben ser Debian o Ubuntu con Docker.
     ```bash
     sudo apt install pipx rsync
     pipx ensurepath
-    pipx install chaskidoo
+    pipx install 'chaskidoo==0.1.4'
     ```
 
 ## Instalar Docker Engine en Ubuntu
@@ -129,6 +129,9 @@ Comprueba la instalación:
 chk --version
 ```
 
+Para esta documentación se espera `Chaskidoo, version 0.1.4`. Sin fijar versión, `pipx` instala la publicación más
+reciente; el código documentado se puede consultar en el [tag v0.1.4](https://github.com/mangrovex/chaskidoo/tree/v0.1.4).
+
 !!! tip "Contraseña en lugar de llave SSH"
     Si un VPS se conecta con contraseña y no con llave, instala `sshpass`
     (`sudo apt install sshpass` o `brew install sshpass`). Con llaves SSH no hace falta.
@@ -145,6 +148,7 @@ pipx install -e .
 
 ```bash
 pipx upgrade chaskidoo
+chk --version
 ```
 
 ## Ubuntu/Debian: `RECORD file not found`

@@ -28,6 +28,8 @@ WIZARD_ANSWERS = {
     "restart the environment": "unless-stopped",
     "Odoo Port": "8069",
     "VSC Debug Port": "8888",
+    "PostgreSQL en Docker": "container",
+    "Traefik o Nginx": "nginx",
 }
 
 

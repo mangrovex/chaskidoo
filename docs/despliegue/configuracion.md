@@ -3,6 +3,10 @@
 `chk instance init` escribe este archivo; puedes editarlo a mano. Un archivo del Rocketdoo original
 (sin `proxy` ni `db_mode`) sigue funcionando: equivale a `container` + `traefik`.
 
+!!! danger "Archivo sensible"
+    El asistente puede guardar `admin_passwd` en `.rkd/instance.yaml`. El archivo real está ignorado por Git: no lo
+    publiques ni copies su contenido a incidencias. Los ejemplos de esta documentación omiten secretos.
+
 ```yaml
 environments:
   stage:
@@ -66,3 +70,6 @@ environments:
 | `ODOO_PG_PASS` | Contraseña del rol de PostgreSQL |
 | `ODOO_ADMIN_PASSWD` | Contraseña maestra de Odoo |
 | `ODOO_ADMIN_LOGIN_PASSWD` | Contraseña del usuario `admin` |
+
+Los archivos de `.rkd/secrets/` deben conservar permisos restringidos y nunca confirmarse en Git. Para PostgreSQL
+externo también puedes proporcionar `INSTANCE_STAGE_DB_PASSWORD` o `INSTANCE_PROD_DB_PASSWORD` en el entorno.

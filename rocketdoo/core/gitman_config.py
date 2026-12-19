@@ -8,13 +8,14 @@ from rocketdoo.core.addons_path import CONTAINER_ADDONS_ROOT
 from rocketdoo.core.odoo_conf import COLLAPSED, merge_managed, read_addons_path, write_addons_path
 
 
-def generate_gitman_yaml(output_path=None, sources=None, location="external_addons"):
+def generate_gitman_yaml(output_path=None, sources=None, location="external_addons", project_root=None):
     """
     Generates a gitman.yaml file with correct structure and indentation.
     Each repository has its own dependency installation script.
     """
     if output_path is None:
-        output_path = Path.cwd() / "gitman.yaml"
+        root = Path(project_root) if project_root else Path.cwd()
+        output_path = root / "gitman.yaml"
     if sources is None:
         sources = []
 

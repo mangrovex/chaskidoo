@@ -7,9 +7,9 @@
 | Comando | Qué hace |
 |---|---|
 | `chk build` | Construye la imagen local |
-| `chk ci` | Genera un workflow de CI para el proyecto |
-| `chk del` | Elimina archivos generados que no se usan |
-| `chk deploy` | Despliega módulos a un VPS u Odoo.sh |
+| `chk ci init` | Genera un workflow de CI; `prepare` prepara el entorno y `modules` lista módulos |
+| `chk del -i --dry-run` | Ensaya la eliminación de `.Identifier`; hay que indicar qué borrar |
+| `chk deploy run --target NOMBRE` | Despliega módulos al destino configurado; no despliega una instancia completa |
 | `chk deploy-config` | Gestiona esa configuración |
 | `chk deploy-init` | Configura el despliegue de módulos |
 | `chk deploy-list` | Lista los módulos detectados |
@@ -22,7 +22,7 @@
 | `chk help` | Ayuda detallada de un comando |
 | `chk info` | Información del proyecto actual |
 | `chk init` | Crea el proyecto local con PostgreSQL en Docker; `--db-mode` y `--proxy` solo guardan valores sugeridos para stage/prod |
-| `chk logs` | Logs de Odoo |
+| `chk logs -f CONTENEDOR` | Logs del contenedor indicado; sin nombre solo muestra un aviso |
 | `chk mail` | Mailpit para correo de pruebas |
 | `chk pack` | Empaqueta el entorno para compartirlo |
 | `chk pause` | Pausa los contenedores |
@@ -44,3 +44,6 @@
 | `chk instance nginx --env …` | Nginx + certbot en el VPS (`--force`, `--no-certbot`, `--email`) |
 | `chk instance traefik --env …` | Traefik en el VPS |
 | `chk instance status` | Resumen de los entornos configurados |
+| `chk instance import-db` | Reemplaza base y filestore; `--from-env` y `--file` son excluyentes |
+
+`instance import-db` es destructivo para el destino: respalda, ensaya el flujo en stage y revisa `--help` antes de usarlo.
