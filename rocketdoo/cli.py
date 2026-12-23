@@ -168,7 +168,7 @@ def delete_command(ctx, delete_identifier, dry_run, path, quiet):
 @click.option("--config", "-c", type=click.Path(), help="Path to custom configuration file")
 @click.pass_context
 def main(ctx, verbose, config):
-    """🚀 Rocketdoo - Odoo Development Framework"""
+    """🚀 Chaskidoo - Odoo Development Framework"""
     # Store context for use in other commands
     ctx.ensure_object(dict)
     ctx.obj["verbose"] = verbose

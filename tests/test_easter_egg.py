@@ -138,6 +138,12 @@ class TestStaysHidden:
         result = CliRunner().invoke(main, ["--help"])
         assert "Pre-flight" in result.output
 
+    def test_help_uses_chaskidoo_branding(self):
+        result = CliRunner().invoke(main, ["--help"])
+        assert result.exit_code == 0
+        assert "Chaskidoo - Odoo Development Framework" in result.output
+        assert "Rocketdoo" not in result.output
+
     def test_hint_names_the_verb(self):
         """A hint that names no action leaves the command unguessable."""
         result = CliRunner().invoke(main, ["--help"])

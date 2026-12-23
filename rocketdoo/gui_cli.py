@@ -34,7 +34,7 @@ def _port_unavailable(host: str, port: int) -> bool:
 @click.option("--open/--no-open", "auto_open", default=False, show_default=True, help="Open the browser automatically")
 @click.option("--cwd", default=None, type=click.Path(exists=True), help="Project directory (default: current dir)")
 def gui_command(port, host, auto_open, cwd):
-    """Launch the Rocketdoo web GUI.
+    """Launch the Chaskidoo web GUI.
 
     \b
     Examples:

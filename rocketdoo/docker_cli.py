@@ -60,7 +60,7 @@ def ensure_docker_installed():
 
 @click.group()
 def docker():
-    """Docker commands replaced by Rocketdoo."""
+    """Docker commands wrapped by Chaskidoo."""
     pass
 
 
@@ -214,7 +214,7 @@ def logs(container, follow):
 @click.option("--rebuild", is_flag=True, help="Rebuild and restart containers (docker compose up -d --build)")
 def build(tag, rebuild):
     """
-    Builds the Docker image for Rocketdoo.
+    Builds the Docker image for Chaskidoo.
 
     Examples:
 

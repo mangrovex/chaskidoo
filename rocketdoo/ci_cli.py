@@ -34,7 +34,7 @@ DEFAULT_INSTALL_TRIGGER = "pull_request"
 
 @click.group(name="ci")
 def ci():
-    """CI/CD helpers for a generated Rocketdoo project."""
+    """CI/CD helpers for a generated Chaskidoo project."""
 
 
 @ci.command()
