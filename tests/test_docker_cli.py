@@ -51,6 +51,7 @@ def calls(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(docker_cli, "ensure_docker_installed", lambda: None)
+    monkeypatch.setattr(docker_cli, "docker_available", lambda: True)
     monkeypatch.setattr(docker_cli.subprocess, "run", fake_run)
     return recorded
 

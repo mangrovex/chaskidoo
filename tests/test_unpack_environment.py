@@ -1843,6 +1843,14 @@ class TestDockerProbesAreBounded:
         assert hung[0]["timeout"] == 10
         assert "warn" in messages
 
+    def test_a_missing_docker_binary_is_an_unavailable_probe(self, monkeypatch):
+        def fake_run(*_args, **_kwargs):
+            raise FileNotFoundError("docker")
+
+        monkeypatch.setattr(core_unpack.subprocess, "run", fake_run)
+
+        assert core_unpack._probe(["docker", "info"]) is None
+
     def test_initialising_the_volume_still_stops_web(self, hung, monkeypatch, project_dir):
         stopped = []
         monkeypatch.setattr(core_unpack, "run_compose_result", lambda *a, **k: stopped.append(a) or {"ok": True})

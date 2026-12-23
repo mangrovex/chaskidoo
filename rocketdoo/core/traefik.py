@@ -82,7 +82,7 @@ def save_config(project_root: Path | str, config: dict) -> None:
 def _docker(argv: list[str], **kwargs) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run(argv, capture_output=True, timeout=_DOCKER_TIMEOUT, **kwargs)
-    except subprocess.TimeoutExpired:
+    except (OSError, subprocess.SubprocessError):
         return None
 
 

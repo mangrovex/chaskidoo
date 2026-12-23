@@ -651,6 +651,18 @@ class TestDockerProbesAreBounded:
         assert probe() is False
         assert seen["timeout"] == 15
 
+    @pytest.mark.parametrize(
+        "probe",
+        [core_traefik.network_exists, core_traefik.traefik_running, core_traefik._create_network],
+    )
+    def test_a_missing_docker_binary_reads_as_false(self, monkeypatch, probe):
+        def fake_run(*_args, **_kwargs):
+            raise FileNotFoundError("docker")
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        assert probe() is False
+
 
 class TestComposeUpHasNoTimeout:
     def _recorder(self, monkeypatch):
