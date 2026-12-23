@@ -16,14 +16,14 @@ La distribución `chaskidoo` MUST instalar `chk` como comando principal de la ap
 - **THEN** el ejecutable `chk` está disponible
 - **AND** `chk --help` termina correctamente
 
-### Requirement: Versión pública 0.1.0
+### Requirement: Versión pública coherente
 
-La primera distribución pública SHALL reportar la versión 0.1.0 tanto en sus metadatos como en la CLI.
+La distribución pública MUST reportar la misma versión en sus metadatos y en la CLI instalada.
 
 #### Scenario: COMP-002 Consultar versión instalada
 
-- **WHEN** se ejecuta `chk --version` desde el wheel instalado
-- **THEN** la salida identifica Chaskidoo 0.1.0
+- **WHEN** se instala el wheel de Chaskidoo 0.1.4 y se ejecuta `chk --version`
+- **THEN** la salida identifica Chaskidoo 0.1.4
 
 ### Requirement: Instalación oficial de Docker Engine en Ubuntu
 
