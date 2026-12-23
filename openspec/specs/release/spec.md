@@ -8,12 +8,12 @@ Definir la construcción y publicación inmutable de versiones de Chaskidoo en l
 
 ### Requirement: Publicación inmutable y secuencial
 
-La versión integrada con Rocketdoo 3.22.0 MUST publicarse como Chaskidoo 0.1.5, primero en TestPyPI y después en PyPI.
+La versión integrada con Rocketdoo 3.22.0 MUST publicarse como Chaskidoo 0.1.6, primero en TestPyPI y después en PyPI.
 
 #### Scenario: REL-001 Evitar reemplazar 0.1.3
 
 - **WHEN** 0.1.3 ya existe en ambos índices
-- **THEN** el paquete declara una versión nueva 0.1.5
+- **THEN** el paquete declara una versión nueva 0.1.6
 - **AND** no intenta reemplazar archivos publicados
 
 #### Scenario: REL-002 Promover el mismo artefacto

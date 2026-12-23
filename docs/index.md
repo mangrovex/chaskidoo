@@ -10,7 +10,7 @@ hide:
 
 # De tu máquina a producción
 
-Documentación de **Chaskidoo 0.1.5** ([tag v0.1.5](https://github.com/mangrovex/chaskidoo/tree/v0.1.5)).
+Documentación de **Chaskidoo 0.1.6** ([tag v0.1.6](https://github.com/mangrovex/chaskidoo/tree/v0.1.6)).
 
 Los **chaskis** llevaban los mensajes del Tawantinsuyu por el Qhapaq Ñan, de relevo en relevo.
 **Chaskidoo** hace lo mismo con tus módulos de Odoo: los lleva de tu máquina a **stage** y de stage a **producción**.
@@ -33,7 +33,7 @@ instancias completas en un VPS, con PostgreSQL y proxy HTTPS configurados.
 ## Inicio rápido
 
 ```bash
-pipx install 'chaskidoo==0.1.5'
+pipx install 'chaskidoo==0.1.6'
 chk --version
 mkdir mi-proyecto && cd mi-proyecto
 chk init --profile odoo19-ce --db-mode vps --proxy nginx

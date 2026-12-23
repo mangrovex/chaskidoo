@@ -22,8 +22,8 @@ La distribución pública MUST reportar la misma versión en sus metadatos y en 
 
 #### Scenario: COMP-002 Consultar versión instalada
 
-- **WHEN** se instala el wheel de Chaskidoo 0.1.5 y se ejecuta `chk --version`
-- **THEN** la salida identifica Chaskidoo 0.1.5
+- **WHEN** se instala el wheel de Chaskidoo 0.1.6 y se ejecuta `chk --version`
+- **THEN** la salida identifica Chaskidoo 0.1.6
 
 ### Requirement: Instalación oficial de Docker Engine en Ubuntu
 
