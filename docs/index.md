@@ -10,6 +10,8 @@ hide:
 
 # De tu máquina a producción
 
+Documentación de **Chaskidoo 0.1.4** ([tag v0.1.4](https://github.com/mangrovex/chaskidoo/tree/v0.1.4)).
+
 Los **chaskis** llevaban los mensajes del Tawantinsuyu por el Qhapaq Ñan, de relevo en relevo.
 **Chaskidoo** hace lo mismo con tus módulos de Odoo: los lleva de tu máquina a **stage** y de stage a **producción**.
 
@@ -31,16 +33,19 @@ instancias completas en un VPS, con PostgreSQL y proxy HTTPS configurados.
 ## Inicio rápido
 
 ```bash
-pipx install chaskidoo
+pipx install 'chaskidoo==0.1.4'
+chk --version
 mkdir mi-proyecto && cd mi-proyecto
-chk init        # proyecto local + dónde correrá PostgreSQL y qué proxy usar en stage/prod
-chk up          # Odoo en http://localhost:8069
+chk init --profile odoo19-ce --db-mode vps --proxy nginx
+chk up -d       # Odoo en http://localhost:8069
+chk status
 ```
 
 Y cuando quieras publicar:
 
 ```bash
 chk instance init                 # datos de stage y prod (VPS, dominio, base de datos)
+chk instance deploy --env stage --dry-run
 chk instance deploy --env stage
 chk instance nginx  --env stage   # HTTPS con Let's Encrypt
 ```

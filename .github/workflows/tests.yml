@@ -1,16 +1,21 @@
-# Manexware fork: the fork's tests on Linux and on macOS (Apple Silicon).
+# Manexware fork: the fork's tests on Linux and on macOS.
 name: tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-15-intel]
         python: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -24,16 +29,11 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq nginx rsync
 
-      - name: Tools (macOS)
-        if: runner.os == 'macOS'
-        # nginx for the `nginx -t` test; the system rsync is what users have.
-        run: brew install nginx
-
       - name: Install
-        run: python -m pip install -e . pytest
+        run: python -m pip install -e '.[test]'
 
       - name: Tests
-        run: python -m pytest -v tests/test_manex_fork.py
+        run: python -m pytest -q
 
       - name: CLI smoke test
         shell: bash

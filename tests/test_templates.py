@@ -47,12 +47,20 @@ INSTANCE_CONTEXT = {
     "slug": "demo-stage",
     "environment": "stage",
     "domain": "stage.example.com",
+    "proxy": "traefik",
+    "host_http_port": 8169,
+    "host_gevent_port": 8172,
     "traefik_email": "ops@example.com",
     "odoo_tag": "17.0",
     "db_user": "odoo",
     "db_name": "demo_stage",
     "db_password": "s3cr3t-pg",
     "db_version": "15",
+    "db_mode": "container",
+    "external_db": False,
+    "db_host": "db",
+    "db_port": 5432,
+    "db_sslmode": "prefer",
     "admin_passwd": "s3cr3t-admin",
     "workers": 1,
     "max_cron_threads": 1,
@@ -73,6 +81,7 @@ INSTANCE_CONTEXT = {
     "requirements": False,
     "requirements_target": "/opt/odoo/requirements.txt",
     "ssh_hosts": ["github.com"],
+    "needs_ssh": False,
     "addons_path": "/mnt/extra-addons",
     "pg": PG_PROFILES["small"],
 }
@@ -281,7 +290,7 @@ class TestProjectDockerfile:
         import tempfile
 
         raw = render("Dockerfile.jinja", **PROJECT_CONTEXT)
-        guard = next(ln for ln in raw.splitlines() if ln.lstrip().startswith("RUN if python3 -c"))
+        guard = next(ln for ln in raw.splitlines() if "if python3 -c" in ln)
         snippet = re.search(r'python3 -c "(.+?)" 2>/dev/null', guard).group(1).replace("\\'", "'")
 
         cases = {

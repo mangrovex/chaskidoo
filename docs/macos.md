@@ -13,7 +13,8 @@ Chaskidoo funciona en macOS con Intel y con Apple Silicon (M1 a M4). Los servido
 
 ```bash
 brew install pipx && pipx ensurepath
-pipx install chaskidoo
+pipx install 'chaskidoo==0.1.4'
+chk --version
 ```
 
 ## Apple Silicon y versiones de Odoo
@@ -30,7 +31,8 @@ Odoo 18, 19 y 20 corren nativos en arm64. En Mac Intel y en Linux el compose no 
 
 - Al subir addons y Enterprise excluye `.DS_Store`, `._*`, `__pycache__/` y `*.pyc`.
 - Los mensajes de instalación sugieren `brew install …`.
-- Con `chk traefik` (dominios locales), el dominio propuesto termina en `.test`: `.local` es Bonjour en macOS y
+- Con `chk traefik` (dominios locales, distinto de `chk instance traefik`), el dominio propuesto termina en `.test`:
+  `.local` es Bonjour en macOS y
   resuelve lento. Después de editar `/etc/hosts`:
 
     ```bash

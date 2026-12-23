@@ -67,6 +67,8 @@ BASE = {
     "Authentication method": "password",
     "Domain": "stage.example.com",
     "Email": "ops@example.com",
+    "Proxy inverso": "nginx",
+    "Dónde se ejecuta PostgreSQL": "container",
     "Resource profile": "small",
 }
 

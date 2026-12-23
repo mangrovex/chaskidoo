@@ -1,0 +1,27 @@
+name: golden profiles
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  golden-paths:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [odoo15-ce, odoo18-ce, odoo19-ee, odoo20-ce]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Chaskidoo
+        run: python -m pip install -e .
+      - name: Render golden profile
+        shell: bash
+        run: |
+          project="$(mktemp -d)"
+          cd "$project"
+          chk init --profile "${{ matrix.profile }}"
+          test -f docker-compose.yaml

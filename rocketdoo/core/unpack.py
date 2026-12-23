@@ -398,10 +398,10 @@ _QUERY_TIMEOUT = 30
 
 
 def _probe(argv, timeout=_PROBE_TIMEOUT, **kwargs) -> subprocess.CompletedProcess | None:
-    """`subprocess.run` capturing output; None when docker did not answer in time."""
+    """Run a bounded Docker probe, or return ``None`` when it is unavailable."""
     try:
         return subprocess.run(argv, capture_output=True, timeout=timeout, **kwargs)
-    except subprocess.TimeoutExpired:
+    except (OSError, subprocess.SubprocessError):
         return None
 
 

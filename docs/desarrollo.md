@@ -6,8 +6,8 @@
 git clone https://github.com/mangrovex/chaskidoo.git
 cd chaskidoo
 python -m venv .venv && source .venv/bin/activate
-pip install -e . pytest mkdocs-material
-pytest tests/test_manex_fork.py
+pip install -e '.[test,docs]'
+pytest
 mkdocs serve          # documentación en http://127.0.0.1:8000
 ```
 

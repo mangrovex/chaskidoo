@@ -790,14 +790,14 @@ class TestSavingGitmanSyncsTheProject:
         self._project(project_dir)
         (project_dir / "Dockerfile").write_text(f"#COPY ./gitman.yaml {self.ODOO}/\n#RUN gitman install -r {self.ODOO}/\n")
 
-        assert self._save(client, "web")["dockerfile"] == "patched"
+        assert self._save(client, "web")["dockerfile"] == "updated"
 
     def test_a_missing_conf_and_dockerfile_do_not_fail_the_save(self, client, project_dir):
         body = self._save(client, "web")
 
         assert body["ok"] is True
         assert body["action"] == "missing"
-        assert body["dockerfile"] == "manual"
+        assert body["dockerfile"] == "missing"
         assert len(body["dockerfile_missing"]) == 2
 
 
@@ -892,7 +892,7 @@ class TestInstancesRoundTrip:
 
         client.post("/api/instances/init", json=self.PAYLOAD)
         stage = yaml.safe_load((project_dir / ".rkd" / "instance.yaml").read_text())["environments"]["stage"]
-        assert stage["traefik_email"] == "ops@example.com"
+        assert stage["letsencrypt_email"] == "ops@example.com"
 
     def test_an_admin_password_is_always_written(self, client, project_dir):
         """The GUI form does not ask for one; odoo.conf still needs it."""
@@ -983,7 +983,7 @@ class TestInstancesPatch:
     def test_the_form_names_are_translated(self, client):
         client.patch("/api/instances/stage", json={"email": "new@example.com"})
 
-        assert self._saved()["stage"]["traefik_email"] == "new@example.com"
+        assert self._saved()["stage"]["letsencrypt_email"] == "new@example.com"
 
     def test_switching_to_password_auth(self, client):
         body = client.patch(

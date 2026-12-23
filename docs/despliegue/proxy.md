@@ -8,7 +8,7 @@ entornos de un proyecto: Nginx y Traefik no pueden usar los puertos 80 y 443 a l
 | Dónde corre | En el host, paquete del sistema | Contenedor |
 | Certificados | certbot (`--nginx --redirect`) | Let's Encrypt integrado |
 | Cómo llega a Odoo | Puertos en `127.0.0.1` | Red Docker `traefik-public` y labels |
-| Comando | `chk instance nginx --env X` | `chk instance traefik --env X` |
+| Comando | `chk instance nginx --env stage\|prod` | `chk instance traefik --env stage\|prod` |
 
 ## Nginx
 
@@ -41,5 +41,7 @@ chk instance traefik --env prod
 
 Instala un contenedor Traefik en `/opt/traefik`, conectado a la red `traefik-public`. Los labels del servicio `web`
 enrutan el dominio y `/websocket`, con certificados de Let's Encrypt.
+
+Opciones: `--traefik-dir` cambia el directorio remoto y `--email` proporciona el correo de Let's Encrypt.
 
 Cada comando se niega a trabajar sobre un entorno configurado con el otro proxy y dice cuál usar.

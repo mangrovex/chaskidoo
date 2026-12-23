@@ -6,7 +6,7 @@ stage y prod.
 
 ```bash
 chk init --profile odoo19-ee --db-mode vps --proxy nginx
-chk up                                      # local: Odoo + PostgreSQL en Docker
+chk up -d                                   # local: Odoo + PostgreSQL en Docker
 chk instance init                           # stage/prod: propone PostgreSQL en el VPS
 ```
 
@@ -215,7 +215,8 @@ Antes del despliegue:
 La contraseña no va en `instance.yaml`: el asistente la guarda en `.rkd/secrets/`, o se pasa al desplegar:
 
 ```bash
-export INSTANCE_PROD_DB_PASSWORD='…'
+read -s INSTANCE_PROD_DB_PASSWORD
+export INSTANCE_PROD_DB_PASSWORD
 chk instance deploy --env prod
 ```
 
