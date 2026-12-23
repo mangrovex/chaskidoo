@@ -1,5 +1,9 @@
 # Addons personalizados con Gitman
 
+## Purpose
+
+Definir la incorporación reproducible y segura de repositorios de addons personalizados en entornos locales y desplegados.
+
 ## ADDED Requirements
 
 ### Requirement: Repositorios de addons declarados con Gitman

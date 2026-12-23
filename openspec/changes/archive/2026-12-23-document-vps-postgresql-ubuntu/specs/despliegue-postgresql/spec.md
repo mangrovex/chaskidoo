@@ -1,5 +1,9 @@
 # Despliegue de PostgreSQL
 
+## Purpose
+
+Definir la configuración segura de PostgreSQL para Odoo cuando la base de datos se ejecuta en el VPS o en un servicio externo.
+
 ## ADDED Requirements
 
 ### Requirement: PostgreSQL instalado en el VPS Ubuntu

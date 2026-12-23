@@ -1,6 +1,10 @@
 # Publicación de paquetes
 
-## ADDED Requirements
+## Purpose
+
+Definir la construcción y publicación inmutable de versiones de Chaskidoo en los índices públicos de paquetes Python.
+
+## Requirements
 
 ### Requirement: Publicación inmutable y secuencial
 

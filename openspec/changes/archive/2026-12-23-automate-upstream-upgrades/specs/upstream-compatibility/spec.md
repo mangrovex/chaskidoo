@@ -1,5 +1,9 @@
 # Compatibilidad con Rocketdoo upstream
 
+## Purpose
+
+Definir cómo Chaskidoo identifica, audita e integra nuevas bases de Rocketdoo sin reescribir el historial público.
+
 ## ADDED Requirements
 
 ### Requirement: Versión upstream explícita
