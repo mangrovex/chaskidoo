@@ -13,7 +13,7 @@ Chaskidoo funciona en macOS con Intel y con Apple Silicon (M1 a M4). Los servido
 
 ```bash
 brew install pipx && pipx ensurepath
-pipx install 'chaskidoo==0.1.6'
+pipx install 'chaskidoo==0.1.7'
 chk --version
 ```
 

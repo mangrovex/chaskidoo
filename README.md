@@ -11,7 +11,7 @@
 
 📖 Documentación: **https://mangrovex.github.io/chaskidoo/**
 
-📦 Versión documentada: **[v0.1.6](https://github.com/mangrovex/chaskidoo/tree/v0.1.6)** · [PyPI 0.1.6](https://pypi.org/project/chaskidoo/0.1.6/)
+📦 Versión documentada: **[v0.1.7](https://github.com/mangrovex/chaskidoo/tree/v0.1.7)** · [PyPI 0.1.7](https://pypi.org/project/chaskidoo/0.1.7/)
 
 **Chaskidoo** es un framework de línea de comandos para crear, operar y desplegar entornos de **Odoo 15 a 20**,
 Community o Enterprise, con Docker. No necesitas clonar una plantilla: instala la herramienta, crea un directorio y deja
@@ -37,7 +37,7 @@ Instálalo como aplicación aislada con `pipx`. El ejemplo usa Odoo 19 Community
 Docker en ejecución y Docker Compose.
 
 ```bash
-pipx install 'chaskidoo==0.1.6'
+pipx install 'chaskidoo==0.1.7'
 chk --version
 mkdir mi-odoo && cd mi-odoo
 chk init --profile odoo19-ce --ide vscode --db-mode vps --proxy traefik
@@ -47,7 +47,7 @@ chk logs -f odoo-mi-odoo
 ```
 
 Los comandos `chaskidoo`, `rkd` y `rocketdoo` son alias de `chk` (el mismo punto de entrada).
-`chk --version` debe mostrar `Chaskidoo, version 0.1.6`. Odoo estará en http://localhost:8069 si el puerto está libre.
+`chk --version` debe mostrar `Chaskidoo, version 0.1.7`. Odoo estará en http://localhost:8069 si el puerto está libre.
 Los perfiles de Odoo 19 usan puertos fijos 8069 y 8888 y contraseña maestra inicial `admin`; cambia
 `admin_passwd` en `config/odoo.conf` antes de exponer el entorno. Sin `-d`, `chk up` queda en primer plano y
 `chk logs` necesita el nombre o ID del contenedor.
@@ -109,7 +109,7 @@ pipx install chaskidoo
 chk --version
 ```
 
-Para una instalación reproducible: `pipx install 'chaskidoo==0.1.6'`. Para actualizar una instalación existente:
+Para una instalación reproducible: `pipx install 'chaskidoo==0.1.7'`. Para actualizar una instalación existente:
 `pipx upgrade chaskidoo` y después `chk --version`. Sin versión fija se obtiene la disponible en PyPI.
 
 En Ubuntu y Debian, no instales Chaskidoo directamente en el Python del sistema con `sudo pip` ni con

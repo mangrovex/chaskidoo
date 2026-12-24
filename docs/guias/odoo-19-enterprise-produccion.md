@@ -10,7 +10,7 @@ Con Chaskidoo (`chk`) usted levanta Odoo 19 Enterprise en un servidor propio con
 
 ## Avisos
 
-- **Versión revisada.** Chaskidoo 0.1.6, publicada en PyPI y documentada al 23 de diciembre de 2026.
+- **Versión revisada.** Chaskidoo 0.1.7, publicada en PyPI y documentada al 23 de diciembre de 2026.
 - **Origen.** Chaskidoo es el fork de Manexware de Rocketdoo 3.22.0, de Horacio Montaño (HDMSoft), con licencia LGPL-3.0.
 - **Qué se ejecutó.** Se creó un proyecto con el perfil `odoo19-ee`, PostgreSQL en el servidor y Traefik, y se generaron sus archivos de producción. También se probó con contenedores mínimos el efecto de un redespliegue. Los guiones del apéndice A se probaron con Docker y PostgreSQL simulados.
 - **Qué no se ejecutó.** El despliegue completo contra un servidor real con Odoo Enterprise. Haga el primer recorrido en un servidor de prueba.
@@ -243,7 +243,7 @@ Necesita Python 3.10 o superior, `pipx`, Git, `ssh` y `rsync`. En macOS, `ssh` y
 **Ejemplo 3-3** Creación del proyecto
 
 ```bash
-pipx install 'chaskidoo==0.1.6'
+pipx install 'chaskidoo==0.1.7'
 chk --version
 mkdir erp && cd erp
 git init
@@ -339,7 +339,7 @@ git tag v1.0.0
 
 `chk ci init` genera un flujo de GitHub Actions que revisa estilo y manifiestos. En proyectos Enterprise omite la instalación de los módulos, porque el código no es público. Esa prueba queda a cargo de su ambiente stage.
 
-> **Nota:** revise el workflow generado por `chk ci init` antes de activarlo y fije `chaskidoo==0.1.6` para que la automatización use la misma versión validada en esta guía.
+> **Nota:** revise el workflow generado por `chk ci init` antes de activarlo y fije `chaskidoo==0.1.7` para que la automatización use la misma versión validada en esta guía.
 
 ## Capítulo 5. Despliegue a producción
 
