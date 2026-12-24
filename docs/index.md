@@ -50,6 +50,14 @@ chk instance deploy --env stage
 chk instance traefik --env stage  # HTTPS con Let's Encrypt
 ```
 
+## Guía de Odoo 19 Enterprise en producción
+
+La guía completa acompaña el recorrido desde el proyecto local hasta un VPS con HTTPS, PostgreSQL, módulos Enterprise
+y addons propios. También cubre respaldos, restauración, actualización segura de módulos y operación cotidiana.
+
+[Leer la guía en HTML](guias/odoo-19-enterprise-produccion.md){ .md-button .md-button--primary }
+[Descargar en PDF](assets/downloads/odoo-19-enterprise-chaskidoo.pdf){ .md-button }
+
 ## Origen
 
 Chaskidoo es un fork de [Rocketdoo](https://pypi.org/project/rocketdoo/) (Horacio Montaño / HDMSoft), mantenido por

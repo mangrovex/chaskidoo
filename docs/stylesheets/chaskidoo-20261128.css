@@ -78,3 +78,41 @@
 .md-header__button.md-logo img {
   border-radius: .28rem;
 }
+
+@media print {
+  .md-header,
+  .md-tabs,
+  .md-sidebar,
+  .md-footer,
+  .md-content__button,
+  .md-button {
+    display: none !important;
+  }
+  .md-main__inner,
+  .md-content,
+  .md-content__inner {
+    margin: 0 !important;
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .md-typeset {
+    color: #172033;
+    font-size: 10pt;
+  }
+  .md-typeset h1,
+  .md-typeset h2,
+  .md-typeset h3,
+  .md-typeset h4 {
+    break-after: avoid;
+    color: var(--chk-navy);
+  }
+  .md-typeset table,
+  .md-typeset pre,
+  .md-typeset blockquote {
+    break-inside: avoid;
+  }
+  .md-typeset a {
+    color: #77311f;
+    text-decoration: none;
+  }
+}

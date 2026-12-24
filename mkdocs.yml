@@ -63,6 +63,7 @@ nav:
       - Instalación: instalacion.md
       - Primeros pasos: primeros-pasos.md
       - macOS: macos.md
+      - Odoo 19 Enterprise en producción: guias/odoo-19-enterprise-produccion.md
   - Despliegue:
       - Stage y producción: despliegue/index.md
       - PostgreSQL: despliegue/postgresql.md

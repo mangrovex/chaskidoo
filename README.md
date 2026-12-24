@@ -71,6 +71,12 @@ Enterprise requiere una suscripción y acceso autorizado al repositorio de Odoo.
 omítelo si no los necesitas. Para repositorios privados usa un agente SSH con una llave autorizada.
 Consulta [Primeros pasos](docs/primeros-pasos.md) y [Addons con Gitman](docs/despliegue/addons-gitman.md).
 
+Para llevar un proyecto completo a producción, consulta la
+**[guía de Odoo 19 Enterprise con Chaskidoo](https://mangrovex.github.io/chaskidoo/guias/odoo-19-enterprise-produccion/)**.
+Incluye preparación del VPS, Enterprise y addons propios, PostgreSQL, Traefik, despliegue, actualización de módulos,
+respaldos, restauración y operación. También está disponible como
+**[PDF descargable](https://mangrovex.github.io/chaskidoo/assets/downloads/odoo-19-enterprise-chaskidoo.pdf)**.
+
 ### Opciones de despliegue
 
 Cambia el **despliegue de instancias Docker** (stage y prod) para elegir **dónde corre PostgreSQL**. Los entornos
