@@ -42,6 +42,9 @@ jobs:
           rkd --help >/dev/null
           chk instance --help
           tmp=$(mktemp -d) && cd "$tmp"
-          chk init --profile odoo19-ce --db-mode vps --proxy nginx
+          chk init --profile odoo19-ce --ide pycharm --db-mode vps --proxy traefik
           cat .rkd/instance_defaults.yaml
+          test -f .idea/runConfigurations/Odoo_Remote_Debug.xml
+          test -f docker-compose.pycharm.yaml
+          test ! -e .vscode/launch.json
           rsync --version | head -1
