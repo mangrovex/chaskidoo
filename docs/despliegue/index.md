@@ -7,7 +7,7 @@ Odoo con workers y proxy HTTPS. Stage y producción pueden estar en el mismo VPS
 
 - Debian o Ubuntu con Docker y el plugin `compose`; el usuario SSH en el grupo `docker`.
 - Acceso SSH con llave (recomendado) o contraseña.
-- `sudo` sin contraseña si usas PostgreSQL en el VPS o Nginx (instalan paquetes y tocan `/etc`).
+- `sudo` sin contraseña si usas PostgreSQL en el VPS (instala paquetes y configura el servicio).
 - DNS del dominio apuntando al VPS y puertos 80/443 abiertos, para el certificado.
 
 ## 1. Configurar los entornos
@@ -50,21 +50,13 @@ Al terminar muestra la URL y dónde está la contraseña del usuario `admin`.
 
 ## 4. Publicar con HTTPS
 
-=== "Nginx"
-
-    ```bash
-    chk instance nginx --env stage
-    ```
-
-=== "Traefik"
-
-    ```bash
-    chk instance traefik --env stage
-    ```
+```bash
+chk instance traefik --env stage
+```
 
 Más detalles en [Proxy](proxy.md).
 
-Usa solo el proxy configurado para el proyecto. Los comandos de Nginx y Traefik se rechazan mutuamente.
+Las configuraciones nginx antiguas son de solo lectura y requieren una [migración manual](nginx-to-traefik.md).
 
 ## Partir de una base local
 

@@ -20,7 +20,9 @@ services:
       - ./config:/etc/odoo
       - ./addons:/usr/lib/python3/dist-packages/odoo/extra-addons
       #- ./enterprise:/usr/lib/python3/dist-packages/odoo/enterprise
+{% if ide|default('vscode') == 'vscode' %}
       - ./.vscode:/usr/lib/python3/dist-packages/odoo/.vscode
+{% endif %}
   db:
     restart: "{{restart}}"
     image: postgres:{{db_version}}

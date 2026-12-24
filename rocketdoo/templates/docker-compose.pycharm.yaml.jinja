@@ -1,0 +1,11 @@
+# Start PyCharm's "Odoo Remote Debug" listener first, then run:
+# docker compose -f docker-compose.yaml -f docker-compose.pycharm.yaml up web
+services:
+  web:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: >-
+      python3 -c "import runpy,sys,pydevd_pycharm;
+      pydevd_pycharm.settrace('host.docker.internal', port={{ vsc_port }}, stdoutToServer=True, stderrToServer=True, suspend=True);
+      sys.argv=['/usr/bin/odoo','-c','/etc/odoo/odoo.conf'];
+      runpy.run_path('/usr/bin/odoo', run_name='__main__')"

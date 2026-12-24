@@ -239,7 +239,7 @@ def get_project_info(project_root: Path | str | None = None) -> ProjectConfig:
                         host_port = port_str.split(":")[0].strip()
                         port_list.append(host_port)
 
-                # First port is Odoo, second is VSCode debug
+                # First port is Odoo, second is Python debug (legacy field: vsc_port).
                 if len(port_list) >= 1:
                     info["odoo_port"] = port_list[0]
                 if len(port_list) >= 2:

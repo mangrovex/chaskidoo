@@ -200,7 +200,7 @@ const { createApp, ref, computed, onMounted, onActivated, onUnmounted, watch, ne
 // after reading it) so a page refresh or a duplicated tab keeps working.
 //
 // Mirrored into sessionStorage because the URL is not the only way in: the
-// VSCode port notification and its Ports panel both open the bare
+// Python debug port notification and its Ports panel both open the bare
 // `http://localhost:8070/`, with no query at all. Remembering the last good
 // token lets that arrival recover by itself instead of dead-ending. Per tab
 // and cleared when the tab closes, which matches how long a token is good
@@ -586,7 +586,7 @@ const L = {
     version: `Versión`,
     viewReference: `Referencia de pantallas`,
     vpsOption: `vps — servidor Linux autoalojado`,
-    vscodeDebugPortLabel: `Puerto de depuración de VSCode`,
+    vscodeDebugPortLabel: `Puerto de depuración Python`,
     vscodeDebugPortPlaceholder: `8888 — para conectar debugpy en remoto`,
     waitingForOutput: `Esperando salida…`,
     webPort: `Puerto web`,
@@ -978,7 +978,7 @@ const L = {
     version: `Version`,
     viewReference: `View Reference`,
     vpsOption: `vps — self-hosted Linux server`,
-    vscodeDebugPortLabel: `VSCode debug port`,
+    vscodeDebugPortLabel: `Python debug port`,
     vscodeDebugPortPlaceholder: `8888 — for debugpy remote attach`,
     waitingForOutput: `Waiting for output…`,
     webPort: `Web Port`,

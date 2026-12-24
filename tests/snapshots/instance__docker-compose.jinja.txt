@@ -1,6 +1,6 @@
 name: demo-stage
 
-# Manexware fork. proxy: traefik | db_mode: container
+# Chaskidoo stage/prod. proxy: traefik | db_mode: container
 # Odoo is exposed to the Traefik container on the traefik-public network
 # (rkd instance traefik), which terminates TLS.
 services:
@@ -94,7 +94,6 @@ volumes:
 secrets:
   postgresql_password:
     file: ./odoo_pg_pass
-
 networks:
   traefik-public:
     external: true

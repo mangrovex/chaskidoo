@@ -5,7 +5,7 @@ Compose local: únicamente guarda el valor que `chk instance init` propondrá de
 stage y prod.
 
 ```bash
-chk init --profile odoo19-ee --db-mode vps --proxy nginx
+chk init --profile odoo19-ee --db-mode vps --proxy traefik
 chk up -d                                   # local: Odoo + PostgreSQL en Docker
 chk instance init                           # stage/prod: propone PostgreSQL en el VPS
 ```

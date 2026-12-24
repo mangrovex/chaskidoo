@@ -78,10 +78,10 @@ def _decide_ports(info: dict, *, auto_accept: bool) -> dict:
 
     if info["port_conflicts"]["vsc_port"]:
         vsc_port = _resolve_port(
-            "VSCode", vsc_port, info["suggested_ports"]["vsc_port"], auto_accept=auto_accept, reserved=reserved
+            "Python Debug", vsc_port, info["suggested_ports"]["vsc_port"], auto_accept=auto_accept, reserved=reserved
         )
     else:
-        console.print(f"  [green]✓[/green] VSCode port [cyan]{vsc_port}[/cyan] is available.")
+        console.print(f"  [green]✓[/green] Python Debug port [cyan]{vsc_port}[/cyan] is available.")
 
     return {"odoo_port": odoo_port, "vsc_port": vsc_port}
 

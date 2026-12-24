@@ -48,6 +48,15 @@ venv/
 # ─────────────────────────────────────────────────────────────────────
 # Editors and OS noise
 # ─────────────────────────────────────────────────────────────────────
+# Shared PyCharm project files are versionable; only per-user state is ignored.
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/shelf/
+.idea/httpRequests/
+.idea/dataSources/
+.idea/dataSources.local.xml
+.idea/**/usage.statistics.xml
+.idea/**/dictionaries/
 *.Identifier
 .DS_Store
 *.swp

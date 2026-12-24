@@ -6,7 +6,7 @@ questionary prompts, so the frontend can drive the full wizard.
 
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -99,6 +99,7 @@ class InitRequest(BaseModel):
     admin_passwd: str = "admin"
     odoo_port: int = 8069
     vsc_port: int = 8888
+    ide: Literal["vscode", "pycharm"] = "vscode"
     restart: str = "unless-stopped"
     use_private_repos: bool = False
     ssh_key_name: Optional[str] = None
@@ -133,33 +134,21 @@ def init_project(body: InitRequest):
             "use_private_repos": body.use_private_repos,
             "ssh_key_name": body.ssh_key_name,
             "use_third_party_repos": body.use_third_party_repos,
+            "ide": body.ide,
         }
 
-        _render(tpl, "Dockerfile.jinja", cwd / "Dockerfile", **context)
-        from rocketdoo.core.host_platform import odoo_platform
-
-        context.setdefault("odoo_platform", odoo_platform(context.get("odoo_version", "")))
-        _render(tpl, "docker-compose.yaml.jinja", cwd / "docker-compose.yaml", **context)
-        _render(tpl / "config", "odoo.conf.jinja", cwd / "config" / "odoo.conf", **context)
-        _render(tpl / ".vscode", "launch.json.jinja", cwd / ".vscode" / "launch.json", **context)
-
-        if body.odoo_edition == "Enterprise":
-            from rocketdoo.core.edition_setup import setup_enterprise_edition
-
-            setup_enterprise_edition(cwd)
-
         if body.use_private_repos and body.ssh_key_name:
-            from rocketdoo.core.ssh_manager import copy_key_to_build_context, inject_ssh_into_dockerfile
+            key_path = Path.home() / ".ssh" / body.ssh_key_name
+            if not key_path.is_file():
+                raise FileNotFoundError(f"SSH key not found: {body.ssh_key_name}")
 
-            copy_key_to_build_context(body.ssh_key_name, cwd)
-            inject_ssh_into_dockerfile(cwd / "Dockerfile", body.ssh_key_name)
+        from rocketdoo.init_project import generate_project
 
-        if body.use_third_party_repos and body.gitman_sources:
-            from rocketdoo.core.gitman_config import generate_gitman_yaml, sync_odoo_conf_with_gitman
-
-            sources = [s.model_dump() for s in body.gitman_sources]
-            generate_gitman_yaml(sources=sources, output_path=cwd / "gitman.yaml")
-            sync_odoo_conf_with_gitman(cwd / "config" / "odoo.conf", cwd / "gitman.yaml")
+        generate_project(
+            context,
+            gitman_sources=[source.model_dump() for source in body.gitman_sources],
+            selected_ssh_key=body.ssh_key_name,
+        )
 
         return {"ok": True, "project_name": project_name}
 

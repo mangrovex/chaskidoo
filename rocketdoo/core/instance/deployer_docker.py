@@ -77,7 +77,7 @@ def detect_project_name(project_path: Path) -> str:
 
 
 def instance_slug(project_path: Path, env: str) -> str:
-    """Identifier of one environment, shared by the compose and the Nginx site."""
+    """Identifier of one environment, shared by the compose and Traefik labels."""
     base = detect_project_name(project_path).replace("-", "_").replace(" ", "_").replace(".", "_")
     return f"{base}_{env}"
 
@@ -99,6 +99,10 @@ class DockerInstanceDeployer:
     """
 
     def __init__(self, env: str, env_config: dict, project_path: Path):
+        if env_config.get("proxy") == "nginx":
+            raise ValueError(
+                "proxy nginx is legacy read-only; migrate manually with docs/despliegue/nginx-to-traefik.md"
+            )
         self.env = env
         self.cfg = env_config
         self.project_path = Path(project_path)
@@ -115,7 +119,8 @@ class DockerInstanceDeployer:
         self.db_name = env_config.get("db_name") or self.db_user
         self.seed_database = env_config.get("seed_database", "")
 
-        # Manexware fork: where PostgreSQL runs and which proxy publishes Odoo.
+        # PostgreSQL placement applies only to stage/prod; Traefik is the only
+        # proxy rendered for new deployments.
         self.db_mode = env_config.get("db_mode", "container")
         self.proxy = env_config.get("proxy", "traefik")
         self.external_db = self.db_mode in ("vps", "external")
@@ -128,7 +133,7 @@ class DockerInstanceDeployer:
         self.db_port = int(env_config.get("db_port", 5432)) if self.external_db else 5432
         # The VPS's own cluster is reached over the Docker bridge: no TLS there.
         self.db_sslmode = env_config.get("db_sslmode", "prefer") if self.db_mode == "external" else "prefer"
-        # Ports Nginx proxies to; InstanceConfig fills per-environment defaults.
+        # Legacy fields remain readable in the model but are not rendered.
         self.host_http_port = int(env_config.get("host_http_port") or (8069 if env == "prod" else 8169))
         self.host_gevent_port = int(env_config.get("host_gevent_port") or (8072 if env == "prod" else 8172))
 
@@ -544,9 +549,8 @@ class DockerInstanceDeployer:
         if not self._ssh(ensure_dirs_command(dirs, self.remote_path, '"$(id -u):$(id -g)"')):
             console.print(f"[red]✗ Could not create {self.remote_path} on the VPS[/red]")
             return False
-        # With Nginx there is no shared network: it runs on the host and reaches
-        # Odoo through the ports published on 127.0.0.1. With Traefik the
-        # compose declares traefik-public as external, so it must exist first.
+        # Legacy nginx deployments are blocked before this class is created.
+        # The compose declares traefik-public as external, so it must exist first.
         if self.proxy == "traefik" and not self._ssh(
             f"docker network inspect {TRAEFIK_NETWORK} >/dev/null 2>&1 || docker network create {TRAEFIK_NETWORK}"
         ):

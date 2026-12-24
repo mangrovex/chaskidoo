@@ -15,13 +15,11 @@ environments:
     odoo_version: "19.0"
     domain: stage.cliente.com
     letsencrypt_email: soporte@cliente.com
-    proxy: nginx
+    proxy: traefik
     db_mode: vps
     db_version: "16"
     db_user: odoo_stage
     db_name: cliente_stage
-    host_http_port: 8169
-    host_gevent_port: 8172
     use_enterprise: true
     enterprise_source: rsync
     use_gitman: true
@@ -33,7 +31,7 @@ environments:
     odoo_version: "19.0"
     domain: erp.cliente.com
     letsencrypt_email: soporte@cliente.com
-    proxy: nginx
+    proxy: traefik
     db_mode: external
     db_host: pg.cliente.com
     db_sslmode: require
@@ -49,8 +47,8 @@ environments:
 | `vps` | `host`, `port`, `user`, `auth_method`, `ssh_key` o `password` | Conexión SSH; `password` puede ser `${VARIABLE}` |
 | `odoo_version`, `odoo_tag` | `19.0`… | Versión e imagen base |
 | `domain`, `letsencrypt_email` | | Dominio público y correo del certificado (`traefik_email` también se acepta) |
-| `proxy` | `nginx`, `traefik` | [Proxy](proxy.md) |
-| `host_http_port`, `host_gevent_port` | puerto | Solo con Nginx: puertos en `127.0.0.1` del VPS |
+| `proxy` | `traefik`; `nginx` solo lectura heredada | [Proxy](proxy.md) |
+| `host_http_port`, `host_gevent_port` | puerto | Campos heredados que se conservan al leer nginx; no se generan |
 | `db_mode` | `container`, `vps`, `external` | [PostgreSQL](postgresql.md) |
 | `db_host`, `db_port`, `db_sslmode`, `db_max_connections` | | Solo `external` (`db_port` también en `vps`) |
 | `db_version` | `16`… | Imagen postgres, versión a instalar en el VPS o versión del servidor externo |
@@ -73,3 +71,6 @@ environments:
 
 Los archivos de `.rkd/secrets/` deben conservar permisos restringidos y nunca confirmarse en Git. Para PostgreSQL
 externo también puedes proporcionar `INSTANCE_STAGE_DB_PASSWORD` o `INSTANCE_PROD_DB_PASSWORD` en el entorno.
+
+Un entorno antiguo con `proxy: nginx` se carga sin pérdida, pero cualquier despliegue o importación se bloquea antes
+de SSH. Sigue la [migración manual a Traefik](nginx-to-traefik.md); Chaskidoo nunca elimina nginx remoto.

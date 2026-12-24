@@ -151,10 +151,10 @@ class EnvConfig(BaseModel):
     db_user: str = ""
     db_name: str = ""
     db_version: str = "16"
-    # Manexware fork: external PostgreSQL and Nginx host ports. The form
+    # Stage/prod PostgreSQL placement and legacy host-port compatibility.
     # does not show them yet; edit .rkd/instance.yaml or use the CLI wizard.
-    proxy: str = "nginx"
-    db_mode: str = "vps"
+    proxy: str = "traefik"
+    db_mode: str = "container"
     db_host: str = ""
     db_port: int = 5432
     db_sslmode: str = "prefer"

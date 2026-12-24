@@ -48,7 +48,6 @@ PURE_CORE = [
     "core/instance/db_import.py",
     "core/instance/gitman_remote.py",
     "core/instance/preflight.py",
-    "core/instance/proxy.py",
 ]
 
 NO_CWD: list[str] = [
@@ -66,7 +65,6 @@ NO_CWD: list[str] = [
     "core/instance/db_import.py",
     "core/instance/gitman_remote.py",
     "core/instance/preflight.py",
-    "core/instance/proxy.py",
 ]
 
 _FORBIDDEN_IMPORTS = {"click", "questionary", "rich", "typer"}

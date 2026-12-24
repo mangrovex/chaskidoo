@@ -1,0 +1,9 @@
+# PyCharm per-user state; shared project configuration remains versioned.
+/workspace.xml
+/tasks.xml
+/shelf/
+/httpRequests/
+/dataSources/
+/dataSources.local.xml
+/**/usage.statistics.xml
+/**/dictionaries/

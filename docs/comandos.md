@@ -21,7 +21,7 @@
 | `chk gui` | Interfaz web local |
 | `chk help` | Ayuda detallada de un comando |
 | `chk info` | Información del proyecto actual |
-| `chk init` | Crea el proyecto local con PostgreSQL en Docker; `--db-mode` y `--proxy` solo guardan valores sugeridos para stage/prod |
+| `chk init` | Crea el proyecto local con PostgreSQL en Docker; `--ide` elige VS Code/PyCharm y `--db-mode` solo sugiere stage/prod |
 | `chk logs -f CONTENEDOR` | Logs del contenedor indicado; sin nombre solo muestra un aviso |
 | `chk mail` | Mailpit para correo de pruebas |
 | `chk pack` | Empaqueta el entorno para compartirlo |
@@ -41,7 +41,7 @@
 |---|---|
 | `chk instance init` | Configura stage/prod, permite confirmar `db_mode` por entorno y escribe `.rkd/instance.yaml` |
 | `chk instance deploy --env stage\|prod` | Despliega; `--dry-run` solo verifica y genera |
-| `chk instance nginx --env …` | Nginx + certbot en el VPS (`--force`, `--no-certbot`, `--email`) |
+| `chk instance nginx --env …` | Stub heredado: explica la migración y termina sin SSH ni cambios remotos |
 | `chk instance traefik --env …` | Traefik en el VPS |
 | `chk instance status` | Resumen de los entornos configurados |
 | `chk instance import-db` | Reemplaza base y filestore; `--from-env` y `--file` son excluyentes |

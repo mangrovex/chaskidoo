@@ -283,7 +283,11 @@ class InstanceConfigManager:
                 where = ", ".join(
                     part for part in (f"host {host}" if host else "", f"domain {domain}" if domain else "") if part
                 )
-                if Confirm.ask(f"Reconfigure {env}?" + (f" ({where})" if where else ""), default=False):
+                if known[env].get("proxy") == "nginx":
+                    question = f"Migrate {env} from legacy nginx to Traefik and reconfigure?"
+                else:
+                    question = f"Reconfigure {env}?"
+                if Confirm.ask(question + (f" ({where})" if where else ""), default=False):
                     selected.append(env)
             elif Confirm.ask(f"Configure a {env} environment?", default=True):
                 selected.append(env)
@@ -417,11 +421,11 @@ class InstanceConfigManager:
         proxy = ""
         if docker:
             odoo_tag = Prompt.ask("Docker image tag", default=odoo_version)
-            if self._proxy is None:
-                # One proxy per run: stage and prod often share a VPS, and
-                # Nginx and Traefik cannot both own ports 80/443.
-                self._proxy = _select_proxy(self._defaults["proxy"])
-            proxy = self._proxy
+            # New and explicitly reconfigured environments always use
+            # Traefik. Existing nginx environments are kept by merge logic
+            # until the user deliberately reconfigures them.
+            self._proxy = "traefik"
+            proxy = "traefik"
             domain = Prompt.ask("Domain (e.g. erp.mycompany.com)")
             letsencrypt_email = Prompt.ask("Email for Let's Encrypt")
 

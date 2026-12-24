@@ -35,6 +35,16 @@ _SSH_DOCKERFILE_PATTERNS = [
 ]
 
 _ALWAYS_EXCLUDE = {".ssh", "__pycache__", "node_modules", ".mypy_cache"}
+_PYCHARM_PERSONAL = (
+    ".idea/workspace.xml",
+    ".idea/tasks.xml",
+    ".idea/shelf/*",
+    ".idea/httpRequests/*",
+    ".idea/dataSources/*",
+    ".idea/dataSources.local.xml",
+    ".idea/*/usage.statistics.xml",
+    ".idea/*/dictionaries/*",
+)
 
 # Of what gitignore_manager declares sensitive, these two have to travel or the
 # shared environment does not work: docker-compose mounts odoo_pg_pass as a
@@ -332,6 +342,10 @@ def _create_zip(
         except OSError:
             return False
 
+    def is_pycharm_personal(rel: Path) -> bool:
+        name = rel.as_posix()
+        return any(fnmatch.fnmatch(name, pattern) for pattern in _PYCHARM_PERSONAL)
+
     entries = list(project_dir.rglob("*"))
 
     # A hard link is not a link as far as the walk is concerned: no
@@ -357,7 +371,7 @@ def _create_zip(
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for item in entries:
             rel = item.relative_to(project_dir)
-            if rel in excluded_rel or set(rel.parts) & excluded:
+            if rel in excluded_rel or set(rel.parts) & excluded or is_pycharm_personal(rel):
                 continue
             if _matches_secret(rel.as_posix(), excluded_paths):
                 if item.is_file() or item.is_symlink():

@@ -1,13 +1,8 @@
 name: {{ project_name }}-{{ environment }}
 
-# Manexware fork. proxy: {{ proxy }} | db_mode: {{ db_mode }}
-{% if proxy == 'nginx' %}
-# Odoo is published on 127.0.0.1 only; the host's Nginx (rkd instance nginx)
-# terminates TLS and proxies to it.
-{% else %}
+# Chaskidoo stage/prod. proxy: traefik | db_mode: {{ db_mode }}
 # Odoo is exposed to the Traefik container on the traefik-public network
 # (rkd instance traefik), which terminates TLS.
-{% endif %}
 services:
   web:
     build:
@@ -21,15 +16,9 @@ services:
       db:
         condition: service_healthy
 {% endif %}
-{% if proxy == 'nginx' %}
-    ports:
-      - "127.0.0.1:{{ host_http_port }}:8069"
-      - "127.0.0.1:{{ host_gevent_port }}:8072"
-{% else %}
     expose:
       - "8069"
       - "8072"
-{% endif %}
 {% if external_db %}
     # host.docker.internal reaches the VPS host (db_mode vps).
     extra_hosts:
@@ -59,18 +48,11 @@ services:
     secrets:
       - pgpass
 {% endif %}
-{% if proxy == 'traefik' or not external_db %}
     networks:
-{% if proxy == 'traefik' %}
       - traefik-public
-{% else %}
-      - default
-{% endif %}
 {% if not external_db %}
       - {{ environment }}-internal
 {% endif %}
-{% endif %}
-{% if proxy == 'traefik' %}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=traefik-public"
@@ -94,7 +76,6 @@ services:
       - "traefik.http.routers.{{ slug }}-lp.tls.certresolver=letsencrypt"
       - "traefik.http.routers.{{ slug }}-lp.service={{ slug }}-lp-svc"
       - "traefik.http.services.{{ slug }}-lp-svc.loadbalancer.server.port=8072"
-{% endif %}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8069/web/health"]
       interval: 30s
@@ -157,15 +138,10 @@ secrets:
   postgresql_password:
     file: ./odoo_pg_pass
 {% endif %}
-{% if proxy == 'traefik' or not external_db %}
-
 networks:
-{% if proxy == 'traefik' %}
   traefik-public:
     external: true
-{% endif %}
 {% if not external_db %}
   {{ environment }}-internal:
     driver: bridge
-{% endif %}
 {% endif %}

@@ -184,20 +184,10 @@ def _remote_script(cfg: dict, repos: list[str]) -> str:
         lines += [
             "echo docker_ok=$(docker info >/dev/null 2>&1 && echo yes || echo no)",
             "echo compose=$(docker compose version --short 2>/dev/null </dev/null)",
-            # Manexware fork: probes for both proxies; the check reads the configured one.
             "echo traefik_running=$(docker ps 2>/dev/null | grep -qi traefik && echo yes || echo no)",
             f"echo traefik_attached=$(docker ps --filter network={_TRAEFIK_NETWORK} 2>/dev/null"
             " | grep -qi traefik && echo yes || echo no)",
-            "echo nginx_installed=$(command -v nginx >/dev/null 2>&1 && echo yes || echo no)",
-            "echo nginx_running=$( (systemctl is-active --quiet nginx 2>/dev/null || pgrep -x nginx >/dev/null 2>&1)"
-            " && echo yes || echo no)",
         ]
-        if cfg.get("domain"):
-            # The site rkd writes names the domain; one written by hand counts too.
-            lines.append(
-                f"echo nginx_site=$(grep -rqsw -- {shlex.quote('server_name ' + cfg['domain'])} /etc/nginx/"
-                " 2>/dev/null && echo yes || echo no)"
-            )
         if _db_mode(cfg) == "external" and cfg.get("db_host"):
             lines += tcp_probe_script(cfg["db_host"], int(cfg.get("db_port", 5432)))
         if _db_mode(cfg) == "vps":
@@ -464,29 +454,7 @@ def _remote_checks(cfg: dict, remote: dict, env: str, local: dict) -> list[Check
                 _int(local.get("local_pg_major")), major_version(remote.get("pg_major")), "the VPS cluster"
             )
         )
-    if docker and cfg.get("domain") and cfg.get("proxy", "traefik") == "nginx":
-        installed = remote.get("nginx_installed") == "yes"
-        running = remote.get("nginx_running") == "yes"
-        site = remote.get("nginx_site") == "yes"
-        if not installed:
-            detail = "Nginx is not installed on the VPS"
-        elif not running:
-            detail = "Nginx is installed but not running"
-        elif not site:
-            detail = f"Nginx runs but no site has server_name {cfg['domain']}"
-        else:
-            detail = f"Nginx serves {cfg['domain']}"
-        checks.append(
-            _check(
-                "nginx",
-                "warn",
-                installed and running and site,
-                detail,
-                f"Without an Nginx site for {cfg['domain']} the domain will not answer. "
-                f"Run: rkd instance nginx --env {env}",
-            )
-        )
-    elif docker and cfg.get("domain"):
+    if docker and cfg.get("domain"):
         running = remote.get("traefik_running") == "yes"
         attached = remote.get("traefik_attached") == "yes"
         if not running:
@@ -541,15 +509,13 @@ def _remote_checks(cfg: dict, remote: dict, env: str, local: dict) -> list[Check
 _PROXY_ERROR_CODES = {"404", "502", "503", "504"}
 
 
-def public_url_check(domain: str, output: str, *, env: str, proxy: str = "nginx") -> Check:
+def public_url_check(domain: str, output: str, *, env: str, proxy: str = "traefik") -> Check:
     """
     Classify what the VPS saw when it requested the public URL of the deploy.
 
     `output` holds `http=<code>:<curl exit>` and `https=<code>:<curl exit>`.
-    Two requests because one cannot tell apart "nothing listens" from
-    "Nginx routes but the certificate is not there yet". certbot adds the
-    HTTP->HTTPS redirect together with the certificate, so a 200 on plain
-    HTTP with https failing also means "no certificate yet".
+    Two requests distinguish "nothing listens" from a Traefik route whose
+    certificate is not ready yet.
     """
     seen = {}
     for line in output.splitlines():
@@ -570,13 +536,8 @@ def public_url_check(domain: str, output: str, *, env: str, proxy: str = "nginx"
             "warn",
             False,
             f"{name} answers {https_code if https_code in _PROXY_ERROR_CODES else http_code} but does not reach Odoo",
-            (
-                "Check that the upstream ports in the Nginx site match host_http_port / host_gevent_port of this "
-                f"environment and that the container is up (docker compose ps), or {fix.lower()}"
-                if proxy == "nginx"
-                else f"The labels or the {_TRAEFIK_NETWORK} network do not match this Traefik: check its entrypoints "
-                f"and certificate resolver names, or {fix.lower()}"
-            ),
+            f"The labels or the {_TRAEFIK_NETWORK} network do not match this Traefik: check its entrypoints "
+            f"and certificate resolver names, or {fix.lower()}",
         )
     if http_code.startswith(("2", "3")):
         return _check(

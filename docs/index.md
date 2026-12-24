@@ -20,13 +20,13 @@ instancias completas en un VPS, con PostgreSQL y proxy HTTPS configurados.
 
 ## Qué hace
 
-- **Entorno local en minutos**: `chk init` genera el proyecto (Dockerfile, compose, `odoo.conf`, depuración con VS Code)
+- **Entorno local en minutos**: `chk init` genera el proyecto (Dockerfile, compose, `odoo.conf` y VS Code o PyCharm)
   para Odoo 15 a 20, Community o Enterprise. `chk up` lo levanta.
 - **Despliegue a stage y producción**: `chk instance deploy` construye la imagen en el VPS, crea la base de datos,
   arranca Odoo y verifica que responde.
 - **PostgreSQL donde lo necesites**: en un contenedor, instalado en el mismo VPS o en un servidor externo
   (RDS, Cloud SQL, servidor propio). [Ver opciones](despliegue/postgresql.md).
-- **HTTPS con Nginx o Traefik**, con certificados de Let's Encrypt. [Ver opciones](despliegue/proxy.md).
+- **HTTPS con Traefik**, con certificados de Let's Encrypt. [Ver proxy](despliegue/proxy.md).
 - **Linux, macOS y WSL2**, incluido Apple Silicon. [Ver macOS](macos.md).
 - Repositorios de terceros con gitman, Mailpit para correo de pruebas, interfaz web (`chk gui`).
 
@@ -36,7 +36,7 @@ instancias completas en un VPS, con PostgreSQL y proxy HTTPS configurados.
 pipx install 'chaskidoo==0.1.6'
 chk --version
 mkdir mi-proyecto && cd mi-proyecto
-chk init --profile odoo19-ce --db-mode vps --proxy nginx
+chk init --profile odoo19-ce --ide vscode --db-mode vps --proxy traefik
 chk up -d       # Odoo en http://localhost:8069
 chk status
 ```
@@ -47,7 +47,7 @@ Y cuando quieras publicar:
 chk instance init                 # datos de stage y prod (VPS, dominio, base de datos)
 chk instance deploy --env stage --dry-run
 chk instance deploy --env stage
-chk instance nginx  --env stage   # HTTPS con Let's Encrypt
+chk instance traefik --env stage  # HTTPS con Let's Encrypt
 ```
 
 ## Origen

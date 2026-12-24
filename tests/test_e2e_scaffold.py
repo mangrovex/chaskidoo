@@ -27,9 +27,9 @@ WIZARD_ANSWERS = {
     "Odoo master password": "test-admin-pw",
     "restart the environment": "unless-stopped",
     "Odoo Port": "8069",
-    "VSC Debug Port": "8888",
+    "Python Debug Port": "8888",
+    "IDE de desarrollo": "vscode",
     "PostgreSQL en Docker": "container",
-    "Traefik o Nginx": "nginx",
 }
 
 
@@ -115,6 +115,11 @@ class TestScaffold:
         assert not (project_dir / "ci").exists()
         assert not list(project_dir.rglob("workflow.yaml.jinja"))
 
+    def test_does_not_copy_ide_templates_before_init(self, project_dir):
+        scaffold_project()
+        assert not (project_dir / ".vscode").exists()
+        assert not (project_dir / ".idea").exists()
+
 
 class TestInit:
     @pytest.fixture
@@ -146,6 +151,10 @@ class TestInit:
         """The generated odoo.conf holds admin_passwd; git must not see it."""
         ignored = (initialised / ".gitignore").read_text()
         assert "config/odoo.conf" in ignored
+
+    def test_generates_only_selected_vscode_configuration(self, initialised):
+        assert (initialised / ".vscode" / "launch.json").is_file()
+        assert not (initialised / ".idea").exists()
 
     @pytest.mark.docker
     @pytest.mark.slow
@@ -199,6 +208,36 @@ class TestInitFromProfile:
 
     def test_writes_a_gitignore(self, built):
         assert (built / ".gitignore").exists()
+
+    def test_profile_defaults_to_vscode_without_prompting(self, built):
+        assert (built / ".vscode" / "launch.json").is_file()
+        assert not (built / ".idea").exists()
+
+    def test_pycharm_generates_portable_shared_configuration_only(self, project_dir):
+        from xml.etree import ElementTree
+        from rocketdoo.init_project import init_from_profile
+
+        scaffold_project()
+        init_from_profile("odoo18-ce", project_name="demo-app", ide="pycharm")
+        assert not (project_dir / ".vscode").exists()
+        files = {
+            path.relative_to(project_dir).as_posix()
+            for path in (project_dir / ".idea").rglob("*")
+            if path.is_file()
+        }
+        assert ".idea/demo-app.iml" in files
+        assert ".idea/runConfigurations/Odoo_Remote_Debug.xml" in files
+        assert ".idea/workspace.xml" not in files
+        for path in (project_dir / ".idea").rglob("*.xml"):
+            ElementTree.parse(path)
+            assert str(project_dir) not in path.read_text()
+        debug = (project_dir / ".idea/runConfigurations/Odoo_Remote_Debug.xml").read_text()
+        assert 'value="8888"' in debug
+        assert '$PROJECT_DIR$' in debug
+        override = (project_dir / "docker-compose.pycharm.yaml").read_text()
+        assert "pydevd_pycharm.settrace" in override
+        assert "host.docker.internal" in override
+        assert "pydevd-pycharm" in (project_dir / "Dockerfile").read_text()
 
     def test_scaffold_does_not_copy_the_profile_templates(self, project_dir):
         """profiles/ describes Rocketdoo's own catalog, not the user's project."""

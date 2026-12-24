@@ -67,7 +67,6 @@ BASE = {
     "Authentication method": "password",
     "Domain": "stage.example.com",
     "Email": "ops@example.com",
-    "Proxy inverso": "nginx",
     "Dónde se ejecuta PostgreSQL": "container",
     "Resource profile": "small",
 }
@@ -192,6 +191,18 @@ def test_choosing_nothing_on_an_existing_file_does_not_rewrite_it(wizard, tmp_pa
 def test_choosing_nothing_without_a_file_cancels(wizard):
     with pytest.raises(SystemExit):
         wizard({"Configure a stage": False, "Configure a prod": False})
+
+
+def test_legacy_nginx_requires_explicit_migration_confirmation(wizard):
+    legacy = {"environments": {"prod": {**PROD, "proxy": "nginx"}}}
+    mgr, script, config = wizard(
+        {"Migrate prod from legacy nginx": False, "Configure a stage": False},
+        existing=legacy,
+    )
+
+    assert script.asked_about("Migrate prod from legacy nginx")
+    assert config["environments"]["prod"]["proxy"] == "nginx"
+    assert mgr.load()["environments"]["prod"]["proxy"] == "nginx"
 
 
 def test_fresh_ignores_the_existing_file(wizard):

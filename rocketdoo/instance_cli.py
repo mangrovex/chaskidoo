@@ -221,6 +221,14 @@ def instance_deploy(env, dry_run, yes):
         console.print("[dim]Run rkd instance init to add it.[/dim]\n")
         raise SystemExit(1)
 
+    if env_config.get("proxy") == "nginx":
+        console.print(
+            f'\n[red]El entorno "{env}" usa proxy: nginx heredado y es de solo lectura.[/red]\n'
+            "Migra manualmente a Traefik siguiendo [cyan]docs/despliegue/nginx-to-traefik.md[/cyan]. "
+            "Chaskidoo no modificará ni eliminará los archivos nginx remotos.\n"
+        )
+        raise SystemExit(1)
+
     dep_type = env_config.get("type", "docker")
     host = env_config.get("vps", {}).get("host", "?")
     domain = env_config.get("domain", "?")
@@ -415,6 +423,14 @@ def instance_import_db(env, from_env, file, dry_run, yes):
             console.print("[dim]Run rkd instance init to add it.[/dim]\n")
             raise SystemExit(1)
 
+    if env_config.get("proxy") == "nginx":
+        console.print(
+            f'\n[red]El entorno destino "{env}" usa nginx heredado y es de solo lectura.[/red]\n'
+            "Migra manualmente con [cyan]docs/despliegue/nginx-to-traefik.md[/cyan]. "
+            "No se realizó ninguna conexión SSH ni cambio remoto.\n"
+        )
+        raise SystemExit(1)
+
     dep_type = env_config.get("type", "docker")
     host = env_config.get("vps", {}).get("host", "?")
     remote_db = env_config.get("db_name") or env_config.get("db_user") or f"odoo_{env}"
@@ -509,125 +525,20 @@ def instance_import_db(env, from_env, file, dry_run, yes):
 
 
 @instance.command(name="nginx")
-@click.option("--env", "-e", required=True, type=click.Choice(["stage", "prod"]), help="Environment whose VPS gets Nginx")
-@click.option("--email", default=None, help="Let's Encrypt email (default: letsencrypt_email of the environment)")
-@click.option("--force", is_flag=True, help="Rewrite the site file even if it exists (certbot re-attaches the certificate)")
-@click.option("--no-certbot", is_flag=True, help="Only configure Nginx over HTTP; do not request a certificate")
+@click.option(
+    "--env", "-e", required=True, type=click.Choice(["stage", "prod"]), help="Legacy environment to migrate"
+)
+@click.option("--email", default=None, hidden=True)
+@click.option("--force", is_flag=True, hidden=True)
+@click.option("--no-certbot", is_flag=True, hidden=True)
 def instance_nginx(env, email, force, no_certbot):
-    """Install Nginx (and certbot) on the VPS and publish the environment's Odoo (Docker deploys only).
-
-    \b
-    The Odoo container listens on 127.0.0.1 only; Nginx on the host answers
-    on 80/443 and certbot gets the Let's Encrypt certificate. One site file
-    per environment, so stage and prod can share a VPS. Safe to run again:
-    an existing site file is kept unless --force.
-    Needs root or passwordless sudo on the VPS.
-    """
-    from rocketdoo.cli_output import console_progress
-    from rocketdoo.core.instance import proxy
-    from rocketdoo.core.instance.config_manager import InstanceConfigManager
-    from rocketdoo.core.instance.deployer_docker import instance_slug
-    from rocketdoo.core.instance.ssh_utils import resolve_auth
-    from rocketdoo.core.service import ServiceError
-
-    project_path = Path.cwd()
-    mgr = InstanceConfigManager(project_path)
-    if not mgr.exists():
-        console.print("\n[red]No instance.yaml found. Run rkd instance init first.[/red]\n")
-        raise SystemExit(1)
-    try:
-        env_config = mgr.get_env(env)
-    except Exception as e:
-        console.print(f"\n[red]Error loading config: {e}[/red]\n")
-        raise SystemExit(1)
-    if not env_config:
-        console.print(f'\n[red]Environment "{env}" not found in instance.yaml.[/red]\n')
-        raise SystemExit(1)
-    if env_config.get("type", "docker") == "native":
-        console.print(f'\n[red]"{env}" is a native deploy.[/red] Use type docker to publish it behind Nginx.\n')
-        raise SystemExit(1)
-    if env_config.get("proxy", "traefik") != "nginx":
-        console.print(
-            f'\n[red]"{env}" is configured with proxy: {env_config.get("proxy", "traefik")}.[/red] '
-            f"Use [cyan]rkd instance traefik --env {env}[/cyan], or set proxy: nginx in .rkd/instance.yaml and redeploy.\n"
-        )
-        raise SystemExit(1)
-    domain = env_config.get("domain", "")
-    if not domain:
-        console.print(f"\n[red]No domain configured for {env}.[/red]\n")
-        raise SystemExit(1)
-    email = email or env_config.get("letsencrypt_email", "")
-    if not email and not no_certbot:
-        console.print(f"\n[red]No Let's Encrypt email.[/red] Pass --email, set letsencrypt_email for {env}, or use --no-certbot.\n")
-        raise SystemExit(1)
-
-    vps = env_config["vps"]
-    try:
-        auth = resolve_auth(vps, env, project_path)
-        report = proxy.install(
-            auth,
-            vps,
-            slug=instance_slug(project_path, env),
-            domain=domain,
-            email=email or "",
-            http_port=env_config["host_http_port"],
-            gevent_port=env_config["host_gevent_port"],
-            force=force,
-            certbot=not no_certbot,
-            on_progress=console_progress(console),
-        )
-    except (ServiceError, ValueError) as e:
-        console.print(f"\n[red]{e}[/red]\n")
-        raise SystemExit(1)
-
-    console.print()
-    if report["ports_taken"]:
-        console.print(
-            Panel(
-                "[bold red]Port 80 or 443 is already taken on the VPS by something that is not Nginx.[/bold red]\n\n"
-                f"[dim]{report['ports_taken']}[/dim]\n\n"
-                "Nothing was written. Stop it (an old Traefik container: docker rm -f traefik) and run this again.",
-                border_style="red",
-                box=box.ROUNDED,
-            )
-        )
-        raise SystemExit(1)
-    if report["nginx_test_failed"]:
-        console.print(
-            Panel(
-                "[bold red]nginx -t rejected the configuration; Nginx was not reloaded.[/bold red]\n\n"
-                f"[dim]{report['stderr_tail']}[/dim]",
-                border_style="red",
-                box=box.ROUNDED,
-            )
-        )
-        raise SystemExit(1)
-
-    cert_text = {
-        "issued": "[green]issued[/green]",
-        "present": "[green]already present[/green]",
-        "failed": "[yellow]failed[/yellow] (DNS must point at the VPS and port 80 must be open; run again later)",
-        "no_certbot": "[yellow]certbot not available[/yellow]",
-        "skipped": "[dim]skipped (--no-certbot)[/dim]",
-    }.get(report["cert"], report["cert"] or "-")
-    ok = report["reloaded"]
-    scheme = "https" if report["cert"] in ("issued", "present") else "http"
+    """Legacy compatibility stub; Chaskidoo no longer installs or changes nginx."""
     console.print(
-        Panel(
-            f"[bold {'green' if ok else 'red'}]Nginx {'is serving' if ok else 'could not be reloaded'}[/bold "
-            f"{'green' if ok else 'red'}]\n\n"
-            f"[dim]URL        :[/dim] [cyan underline]{scheme}://{domain}[/cyan underline]\n"
-            f"[dim]Site file  :[/dim] {report['site_path']} ({report['site']})\n"
-            f"[dim]Upstreams  :[/dim] 127.0.0.1:{env_config['host_http_port']} (http), "
-            f"127.0.0.1:{env_config['host_gevent_port']} (websocket)\n"
-            f"[dim]Certificate:[/dim] {cert_text}",
-            border_style="green" if ok else "red",
-            box=box.ROUNDED,
-        )
+        "\n[red]Nginx es una configuración heredada de solo lectura.[/red]\n"
+        "Migra manualmente a Traefik siguiendo [cyan]docs/despliegue/nginx-to-traefik.md[/cyan]. "
+        "No se realizó ninguna conexión SSH ni se modificaron archivos remotos.\n"
     )
-    console.print()
-    if not ok:
-        raise SystemExit(1)
+    raise SystemExit(1)
 
 
 @instance.command(name="traefik")
@@ -669,8 +580,8 @@ def instance_traefik(env, traefik_dir, email):
         raise SystemExit(1)
     if env_config.get("proxy", "traefik") != "traefik":
         console.print(
-            f'\n[red]"{env}" is configured with proxy: {env_config.get("proxy")}.[/red] '
-            f"Use [cyan]rkd instance nginx --env {env}[/cyan], or set proxy: traefik in .rkd/instance.yaml and redeploy.\n"
+            f'\n[red]"{env}" usa proxy heredado: {env_config.get("proxy")}.[/red] '
+            "Migra manualmente siguiendo [cyan]docs/despliegue/nginx-to-traefik.md[/cyan].\n"
         )
         raise SystemExit(1)
     email = email or env_config.get("letsencrypt_email", "")
@@ -759,6 +670,7 @@ def instance_status():
     table.add_column("Host", style="yellow")
     table.add_column("Domain", style="green")
     table.add_column("Odoo", width=8)
+    table.add_column("Proxy", width=14)
     table.add_column("PG Profile", width=10)
     table.add_column("Enterprise", justify="center", width=10)
 
@@ -770,6 +682,7 @@ def instance_status():
             vps.get("host", "—"),
             env_cfg.get("domain") or "—",
             env_cfg.get("odoo_version", "—"),
+            "[yellow]nginx (legacy)[/yellow]" if env_cfg.get("proxy") == "nginx" else "traefik",
             env_cfg.get("pg_profile") if env_cfg.get("type", "docker") == "docker" else "—",
             "[green]Yes[/green]" if env_cfg.get("use_enterprise") else "[dim]No[/dim]",
         )
@@ -787,6 +700,11 @@ def instance_status():
 
     # Deploy hints
     console.print()
-    for env_name in environments:
-        console.print(f"  [dim]Deploy {env_name}:[/dim] [cyan bold]rkd instance deploy --env {env_name}[/cyan bold]")
+    for env_name, env_cfg in environments.items():
+        if env_cfg.get("proxy") == "nginx":
+            console.print(
+                f"  [dim]{env_name}:[/dim] [yellow]nginx heredado — migra con docs/despliegue/nginx-to-traefik.md[/yellow]"
+            )
+        else:
+            console.print(f"  [dim]Deploy {env_name}:[/dim] [cyan bold]rkd instance deploy --env {env_name}[/cyan bold]")
     console.print()

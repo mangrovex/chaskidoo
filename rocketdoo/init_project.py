@@ -34,6 +34,10 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
 CONFIG_TEMPLATE_DIR = os.path.join(TEMPLATES_DIR, "config")  # templates/config
 VSCODE_TEMPLATE_DIR = os.path.join(TEMPLATES_DIR, ".vscode")  # templates/.vscode
+PYCHARM_TEMPLATE_DIR = os.path.join(TEMPLATES_DIR, ".idea")
+IDES = ("vscode", "pycharm")
+IDE_LABELS = {"vscode": "VS Code", "pycharm": "PyCharm Community"}
+DEFAULT_IDE = "vscode"
 
 # Output paths are deliberately NOT module-level constants: os.getcwd() at
 # import time freezes whatever directory the process started in, so a caller
@@ -81,7 +85,7 @@ def validate_ports(odoo_port, vsc_port):
     errors = []
     warnings = []
 
-    for value, label in ((odoo_port, "Odoo Port"), (vsc_port, "VSC Debug Port")):
+    for value, label in ((odoo_port, "Odoo Port"), (vsc_port, "Python Debug Port")):
         try:
             validate_port(value, label)
         except RuntimeError as e:
@@ -109,7 +113,7 @@ def prompt_ports_until_valid(default_odoo=8069, default_vsc=8888):
     while True:
         click.echo("\n📍 Port configuration:")
         odoo_port = prompt_port("Odoo Port", default_odoo)
-        vsc_port = prompt_port("VSC Debug Port", default_vsc)
+        vsc_port = prompt_port("Python Debug Port", default_vsc)
 
         click.echo("\n🔍 Validating ports...")
         if validate_ports(odoo_port, vsc_port):
@@ -123,7 +127,7 @@ def prompt_ports_until_valid(default_odoo=8069, default_vsc=8888):
         suggested_odoo = find_available_port(odoo_port + 1, declared=declared)
         suggested_vsc = find_available_port(vsc_port + 1, declared=declared)
         click.echo(f"  • Odoo: {suggested_odoo}")
-        click.echo(f"  • VSC:  {suggested_vsc}")
+        click.echo(f"  • Python Debug: {suggested_vsc}")
 
         if click.confirm("\nWould you like to use the suggested ports?", default=True):
             return suggested_odoo, suggested_vsc
@@ -138,7 +142,7 @@ def ask_deploy_choices(db_mode: str | None = None, proxy: str | None = None) -> 
     container); the answers become the defaults of `rkd instance init`.
     A value given on the command line is not asked again.
     """
-    from rocketdoo.core.instance.defaults import DB_MODE_LABELS, DB_MODES, FALLBACK, PROXIES, PROXY_LABELS
+    from rocketdoo.core.instance.defaults import DB_MODE_LABELS, DB_MODES, FALLBACK
 
     click.echo("\n🚀 Despliegue en VPS (stage / prod) — el entorno local no cambia:")
     if db_mode is None:
@@ -148,13 +152,7 @@ def ask_deploy_choices(db_mode: str | None = None, proxy: str | None = None) -> 
             choices=choices,
             default=next(c for c in choices if c.value == FALLBACK["db_mode"]),
         ).ask() or FALLBACK["db_mode"]
-    if proxy is None:
-        choices = [questionary.Choice(PROXY_LABELS[p], value=p) for p in PROXIES]
-        proxy = questionary.select(
-            "¿Traefik o Nginx como proxy inverso?",
-            choices=choices,
-            default=next(c for c in choices if c.value == FALLBACK["proxy"]),
-        ).ask() or FALLBACK["proxy"]
+    proxy = proxy or FALLBACK["proxy"]
     return {"db_mode": db_mode, "proxy": proxy}
 
 
@@ -173,6 +171,7 @@ def init_from_profile(
     project_name: str | None = None,
     admin_passwd: str | None = None,
     deploy_choices: dict | None = None,
+    ide: str = DEFAULT_IDE,
 ) -> None:
     """Create a project from a named golden path, without prompting.
 
@@ -201,6 +200,7 @@ def init_from_profile(
     console.print()
 
     context = profile.to_context(project_name, admin_passwd)
+    context["ide"] = ide
     context.update({"use_private_repos": False, "ssh_key_name": None, "use_third_party_repos": False})
 
     generate_project(context)
@@ -213,7 +213,12 @@ def init_from_profile(
             click.echo(f"\n⚠️  Warning: Could not fully configure Enterprise: {e}")
 
 
-def init_project(profile: str | None = None, db_mode: str | None = None, proxy: str | None = None):
+def init_project(
+    profile: str | None = None,
+    db_mode: str | None = None,
+    proxy: str | None = None,
+    ide: str | None = None,
+):
     """Initial configuration assistant for Rocketdoo"""
 
     if profile:
@@ -223,12 +228,19 @@ def init_project(profile: str | None = None, db_mode: str | None = None, proxy: 
             from rocketdoo.core.instance.defaults import FALLBACK
 
             given = {k: v or FALLBACK[k] for k, v in given.items()}
-            init_from_profile(profile, deploy_choices=given)
+            init_from_profile(profile, deploy_choices=given, ide=ide or DEFAULT_IDE)
         else:
-            init_from_profile(profile)
+            init_from_profile(profile, ide=ide or DEFAULT_IDE)
         return
 
     show_welcome()
+
+    if ide is None:
+        ide = questionary.select(
+            "IDE de desarrollo:",
+            choices=[questionary.Choice(IDE_LABELS[value], value=value) for value in IDES],
+            default=DEFAULT_IDE,
+        ).ask() or DEFAULT_IDE
 
     current_dir = os.path.basename(os.getcwd())
     project_name = click.prompt("Project Name", default=current_dir)
@@ -370,6 +382,7 @@ def init_project(profile: str | None = None, db_mode: str | None = None, proxy: 
         "use_private_repos": use_private_repos,
         "ssh_key_name": selected_ssh_key,
         "use_third_party_repos": use_third_party_repos,
+        "ide": ide,
     }
 
     generate_project(context, gitman_sources=gitman_sources, selected_ssh_key=selected_ssh_key)
@@ -403,6 +416,9 @@ def generate_project(
     db_version = context["db_version"]
     odoo_port = context["odoo_port"]
     vsc_port = context["vsc_port"]
+    ide = context.setdefault("ide", DEFAULT_IDE)
+    if ide not in IDES:
+        raise ValueError(f"ide must be one of {IDES}, got {ide!r}")
     use_private_repos = context.get("use_private_repos", False)
     use_third_party_repos = context.get("use_third_party_repos", False)
     gitman_sources = gitman_sources or []
@@ -427,9 +443,25 @@ def generate_project(
     conf_output = os.path.join("config", "odoo.conf")
     render_template(CONFIG_TEMPLATE_DIR, conf_template, conf_output, **context)
 
-    vscode_template = "launch.json.jinja"
-    vscode_output = os.path.join(".vscode", "launch.json")
-    render_template(VSCODE_TEMPLATE_DIR, vscode_template, vscode_output, **context)
+    if ide == "vscode":
+        render_template(VSCODE_TEMPLATE_DIR, "launch.json.jinja", os.path.join(".vscode", "launch.json"), **context)
+        shutil.copy2(Path(VSCODE_TEMPLATE_DIR) / "settings.json", Path.cwd() / ".vscode" / "settings.json")
+    else:
+        render_template(
+            TEMPLATES_DIR,
+            "docker-compose.pycharm.yaml.jinja",
+            "docker-compose.pycharm.yaml",
+            **context,
+        )
+        render_template(PYCHARM_TEMPLATE_DIR, "modules.xml.jinja", os.path.join(".idea", "modules.xml"), **context)
+        render_template(PYCHARM_TEMPLATE_DIR, "project.iml.jinja", os.path.join(".idea", f"{project_name}.iml"), **context)
+        render_template(
+            PYCHARM_TEMPLATE_DIR,
+            "Odoo_Remote_Debug.xml.jinja",
+            os.path.join(".idea", "runConfigurations", "Odoo_Remote_Debug.xml"),
+            **context,
+        )
+        shutil.copy2(Path(PYCHARM_TEMPLATE_DIR) / ".gitignore", Path.cwd() / ".idea" / ".gitignore")
 
     # ========== CONFIGURE ENTERPRISE IF SELECTED ==========
     if odoo_edition == "Enterprise":
@@ -502,7 +534,8 @@ def generate_project(
     click.echo("=" * 60)
     click.echo(f"\n📦 Odoo {odoo_version} ({odoo_edition}) + PostgreSQL {db_version}")
     click.echo(f"🌐 Odoo Port: {odoo_port}")
-    click.echo(f"🐛 VSC Debug Port: {vsc_port}")
+    click.echo(f"🛠️  IDE: {IDE_LABELS[ide]}")
+    click.echo(f"🐛 Python Debug Port: {vsc_port}")
 
     if use_private_repos and selected_ssh_key:
         click.echo(f"\n🔐 SSH configured with key: {selected_ssh_key}")

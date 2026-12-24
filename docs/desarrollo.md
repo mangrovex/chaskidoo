@@ -17,7 +17,7 @@ La integración continua ejecuta las pruebas en Ubuntu y macOS (Apple Silicon) c
 
 - `rocketdoo/` — el paquete (conserva el nombre de upstream para facilitar la sincronización).
 - `rocketdoo/templates/instance/` — compose, Dockerfile y `odoo.conf` de stage/prod.
-- `rocketdoo/core/instance/` — despliegue: verificaciones previas, PostgreSQL en el VPS, Nginx, Traefik, restauración.
+- `rocketdoo/core/instance/` — despliegue: verificaciones previas, PostgreSQL, Traefik y restauración.
 - `assets/brand/` — icono y logotipo; `build_icons.py` los regenera.
 - `docs/` — este sitio.
 
@@ -65,11 +65,11 @@ Al resolver, conserva y verifica al menos:
 
 | Capacidad | Puerta de aceptación |
 |---|---|
-| Nginx | Configuraciones stage/prod, puertos separados, `nginx -t` y Certbot |
+| Nginx heredado | Lectura y bloqueo seguro antes de cualquier mutación; migración manual a Traefik |
 | macOS | CI en `macos-latest`, Apple Silicon, rsync BSD y emulación de Odoo 15–17 |
 | Gitman privado | BuildKit `--ssh default`, error claro sin agente y ninguna llave dentro de artefactos |
 | Odoo Enterprise | Modos `rsync` y `clone`, agente SSH y `enterprise` en `addons_path`, sin distribuir código propietario |
-| Base de datos | Las combinaciones `container`, `vps` y `external` con Nginx y Traefik |
+| Base de datos | Las combinaciones `container`, `vps` y `external` con Traefik |
 | Distribución | Wheel, sdist, Twine estricto e instalación aislada de `chk` |
 
 Cuando el pull request de upgrade quede integrado, actualiza `UPSTREAM_VERSION` en ese mismo cambio y conserva la

@@ -1,4 +1,4 @@
-"""Tests for the Manexware fork: external PostgreSQL and Nginx instead of Traefik.
+"""Tests for Chaskidoo stage/prod PostgreSQL modes with Traefik.
 
 Self-contained (no conftest): the upstream sdist ships tests without their
 conftest.py and snapshots.
@@ -12,7 +12,7 @@ import pytest
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from rocketdoo.core.instance import db_seed, preflight, proxy
+from rocketdoo.core.instance import db_seed, preflight
 from rocketdoo.core.instance.config_manager import PG_PROFILES
 from rocketdoo.core.instance.deployer_docker import DockerInstanceDeployer, instance_slug
 from rocketdoo.core.instance.external_db import pgpass_line, tcp_probe_script
@@ -21,7 +21,7 @@ from rocketdoo.core.models import InstanceConfig
 TEMPLATES = Path(__file__).resolve().parent.parent / "rocketdoo" / "templates" / "instance"
 
 
-def _ctx(external: bool, proxy: str = "nginx", db_mode: str | None = None) -> dict:
+def _ctx(external: bool, proxy: str = "traefik", db_mode: str | None = None) -> dict:
     db_mode = db_mode or ("external" if external else "container")
     return {
         "proxy": proxy,
@@ -101,27 +101,27 @@ def test_db_host_rejects_shell_metacharacters():
 # ─── templates ──────────────────────────────────────────────────────────────
 
 
-def test_compose_external_has_no_db_service_and_no_traefik():
+def test_compose_external_has_no_db_service_and_uses_traefik():
     text = _render("docker-compose.jinja", _ctx(external=True))
     data = yaml.safe_load(text)
     assert set(data["services"]) == {"web"}
     web = data["services"]["web"]
-    assert web["ports"] == ["127.0.0.1:8169:8069", "127.0.0.1:8172:8072"]
+    assert web["expose"] == ["8069", "8072"]
     assert web["environment"]["PGHOST"] == "pg.example.com"
     assert web["environment"]["PGPASSFILE"] == "/run/secrets/pgpass"
     assert "host.docker.internal:host-gateway" in web["extra_hosts"]
     assert data["secrets"] == {"pgpass": {"file": "./pgpass"}}
-    assert "traefik" not in text.lower()
-    assert "networks" not in data
+    assert "traefik.enable=true" in web["labels"]
+    assert data["networks"]["traefik-public"] == {"external": True}
 
 
-def test_compose_container_mode_keeps_db_without_traefik():
+def test_compose_container_mode_keeps_db_with_traefik():
     text = _render("docker-compose.jinja", _ctx(external=False))
     data = yaml.safe_load(text)
     assert set(data["services"]) == {"web", "db"}
     assert data["services"]["web"]["depends_on"]["db"]["condition"] == "service_healthy"
-    assert data["services"]["web"]["ports"][0].startswith("127.0.0.1:")
-    assert "traefik" not in text.lower()
+    assert data["services"]["web"]["expose"] == ["8069", "8072"]
+    assert "traefik.enable=true" in data["services"]["web"]["labels"]
     assert "stage-internal" in data["networks"]
 
 
@@ -225,66 +225,7 @@ def test_instance_slug_matches_nginx_rules(tmp_path):
     assert instance_slug(tmp_path, "prod") == "my_proj_v2_prod"
 
 
-# ─── nginx ──────────────────────────────────────────────────────────────────
-
-
-def test_site_routes_websocket_to_gevent_port():
-    site = proxy.render_site(slug="demo_stage", domain="stage.example.com", http_port=8169, gevent_port=8172)
-    assert "server 127.0.0.1:8169;" in site and "server 127.0.0.1:8172;" in site
-    assert "location /websocket" in site and "server_name stage.example.com;" in site
-    with pytest.raises(ValueError):
-        proxy.render_site(slug="x", domain="bad domain;", http_port=1, gevent_port=2)
-
-
-@pytest.mark.skipif(not shutil.which("nginx"), reason="nginx not installed")
-def test_two_sites_on_one_vps_pass_nginx_t(tmp_path):
-    sites = [
-        proxy.render_site(slug="demo_stage", domain="stage.example.com", http_port=8169, gevent_port=8172),
-        proxy.render_site(slug="demo_prod", domain="erp.example.com", http_port=8069, gevent_port=8072),
-    ]
-    (tmp_path / "logs").mkdir()
-    body = "\n".join(s.replace("/var/log/nginx", str(tmp_path / "logs")) for s in sites)
-    if not Path("/proc/net/if_inet6").exists() or not Path("/proc/net/if_inet6").read_text().strip():
-        # What install_script does on a host without IPv6.
-        body = body.replace("    listen [::]:80;\n", "")
-    # nginx -t opens the listening sockets: an unprivileged port lets CI run it as a normal user.
-    body = body.replace("listen 80;", "listen 18080;").replace("listen [::]:80;", "listen [::]:18080;")
-    conf = tmp_path / "nginx.conf"
-    conf.write_text(
-        f"pid {tmp_path}/nginx.pid;\nerror_log {tmp_path}/error.log;\nevents {{}}\n"
-        f"http {{\n  access_log off;\n{body}\n}}\n"
-    )
-    result = subprocess.run(["nginx", "-t", "-c", str(conf), "-p", str(tmp_path)], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-
-
-def test_install_script_is_valid_bash_and_embeds_the_site():
-    script = proxy.install_script(
-        slug="demo_prod", domain="erp.example.com", email="ops@example.com", http_port=8069, gevent_port=8072
-    )
-    _bash_ok(script)
-    assert "certbot --nginx -d erp.example.com" in script
-    assert "upstream rkd_demo_prod_odoo" in script
-    with pytest.raises(ValueError):
-        proxy.install_script(slug="d", domain="erp.example.com", email="x; rm", http_port=1, gevent_port=2)
-
-
 # ─── pre-flight ─────────────────────────────────────────────────────────────
-
-
-def test_preflight_reports_nginx_and_external_db():
-    cfg = {"type": "docker", "db_mode": "external", "proxy": "nginx", "db_host": "pg", "db_port": 5432,
-           "domain": "erp.example.com", "remote_path": "/opt/odoo-prod"}
-    remote = {"reachable": "yes", "docker_ok": "yes", "compose": "2.29", "path_writable": "yes", "mem_kb": "8000000",
-              "free_kb": "99999999", "nginx_installed": "yes", "nginx_running": "yes", "nginx_site": "no",
-              "db_tcp": "no", "repo_ok": [], "repo_fail": []}
-    checks = {c["name"]: c for c in preflight._remote_checks(cfg, remote, "prod", {})}
-    assert not checks["nginx"]["ok"] and "rkd instance nginx --env prod" in checks["nginx"]["hint"]
-    assert not checks["external postgresql"]["ok"]
-    assert "traefik" not in checks
-    script = preflight._remote_script(cfg, [])
-    _bash_ok(script)
-    assert "nginx_site" in script and "db_tcp" in script
 
 
 def test_public_url_http_only_means_no_certificate_yet():
@@ -292,24 +233,19 @@ def test_public_url_http_only_means_no_certificate_yet():
     assert not check["ok"] and "certificate" in check["detail"]
 
 
-# ─── matrix: 3 PostgreSQL modes x 2 proxies ────────────────────────────────
+# ─── matrix: 3 PostgreSQL modes x Traefik ──────────────────────────────────
 
 
 @pytest.mark.parametrize("db_mode", ["container", "vps", "external"])
-@pytest.mark.parametrize("proxy_name", ["nginx", "traefik"])
-def test_compose_matrix(tmp_path, db_mode, proxy_name):
+def test_compose_matrix(tmp_path, db_mode):
     external = db_mode != "container"
-    text = _render("docker-compose.jinja", _ctx(external, proxy=proxy_name, db_mode=db_mode))
+    text = _render("docker-compose.jinja", _ctx(external, db_mode=db_mode))
     data = yaml.safe_load(text)
     web = data["services"]["web"]
     assert ("db" in data["services"]) == (db_mode == "container")
-    if proxy_name == "nginx":
-        assert web["ports"] == ["127.0.0.1:8169:8069", "127.0.0.1:8172:8072"]
-        assert "labels" not in web and "traefik-public" not in text
-    else:
-        assert "ports" not in web and web["expose"] == ["8069", "8072"]
-        assert "traefik.enable=true" in web["labels"]
-        assert data["networks"]["traefik-public"] == {"external": True}
+    assert "ports" not in web and web["expose"] == ["8069", "8072"]
+    assert "traefik.enable=true" in web["labels"]
+    assert data["networks"]["traefik-public"] == {"external": True}
     if db_mode == "vps":
         assert web["environment"]["PGHOST"] == "host.docker.internal"
     if shutil.which("docker"):
@@ -364,12 +300,17 @@ def test_init_defaults_roundtrip(tmp_path):
         defaults.save(tmp_path, db_mode="cloud", proxy="nginx")
 
 
-def test_rkd_init_profile_stores_choices(tmp_path):
-    result = subprocess.run(
-        ["rkd", "init", "--profile", "odoo19-ce", "--db-mode", "container", "--proxy", "traefik"],
-        cwd=tmp_path, capture_output=True, text=True, timeout=120,
+def test_rkd_init_profile_stores_choices(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from rocketdoo.cli import main
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(
+        main,
+        ["init", "--profile", "odoo19-ce", "--ide", "pycharm", "--db-mode", "container", "--proxy", "traefik"],
+        catch_exceptions=False,
     )
-    assert result.returncode == 0, result.stderr[-500:]
+    assert result.exit_code == 0, result.output[-500:]
     stored = yaml.safe_load((tmp_path / ".rkd" / "instance_defaults.yaml").read_text())
     assert stored == {"db_mode": "container", "proxy": "traefik"}
 

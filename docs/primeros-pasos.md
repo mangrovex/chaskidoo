@@ -11,10 +11,10 @@ El asistente pregunta:
 
 1. Nombre del proyecto, versión de Odoo (15 a 20) y edición (Community o Enterprise).
 2. Repositorios privados (llave SSH) y de terceros (gitman).
-3. Versión de PostgreSQL, contraseña maestra, política de reinicio y puertos.
+3. IDE (VS Code o PyCharm Community), versión de PostgreSQL, contraseña maestra, política de reinicio y puertos.
 4. **Despliegue en VPS** (stage y prod; el entorno local no cambia):
     - ¿PostgreSQL en Docker, en el VPS o externo?
-    - ¿Traefik o Nginx como proxy?
+    - Traefik como proxy HTTPS.
 
 El proyecto local generado por `chk init` siempre contiene Odoo y PostgreSQL en Docker. Las respuestas del punto 4 no
 modifican ese Compose local: se guardan en `.rkd/instance_defaults.yaml` y se proponen después en `chk instance init`
@@ -25,7 +25,7 @@ Sin preguntas, a partir de un perfil:
 ```bash
 chk profiles list
 chk profiles show odoo19-ce
-chk init --profile odoo19-ce --db-mode vps --proxy nginx
+chk init --profile odoo19-ce --ide pycharm --db-mode vps --proxy traefik
 ```
 
 En ese ejemplo, `--db-mode vps` significa «proponer PostgreSQL en el VPS al configurar stage/prod», no «quitar
@@ -65,7 +65,16 @@ chk gui --open
 Abre una interfaz local para ver proyectos, contenedores, módulos e instancias. Sin `--open`, muestra la URL; esa URL
 contiene un token local y no debe publicarse.
 
-## Depuración con VS Code
+## IDE y depuración Python
 
-El proyecto incluye `.vscode/launch.json`: Odoo arranca con `debugpy` escuchando en el puerto de depuración
-(8888 por defecto). En VS Code, *Run and Debug* → *Attach*.
+`chk init` pregunta entre VS Code y PyCharm Community; con perfiles, `--ide` evita preguntas y el default estable es
+`vscode`. Odoo arranca con `debugpy` en el puerto **Python Debug** (8888 por defecto).
+
+- VS Code genera únicamente `.vscode`; abre *Run and Debug* y usa la configuración de Odoo.
+- PyCharm genera únicamente `.idea`, incluida la configuración compartida *Odoo Remote Debug* y el mapeo portable
+  `$PROJECT_DIR$` al árbol Odoo del contenedor. Inicia *Odoo Remote Debug* para que PyCharm escuche y, en otra terminal,
+  ejecuta `docker compose -f docker-compose.yaml -f docker-compose.pycharm.yaml up web`; el contenedor se conecta al IDE
+  mediante `pydevd-pycharm`. El Compose normal sigue arrancando sin esperar al depurador.
+
+`workspace.xml`, tareas, shelves, diccionarios y fuentes de datos personales quedan ignorados; los módulos y la
+configuración de ejecución compartible sí pueden versionarse.

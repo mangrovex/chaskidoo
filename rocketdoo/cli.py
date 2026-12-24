@@ -212,19 +212,25 @@ def scaffold(ctx, template, force):
 )
 @click.option(
     "--proxy",
-    type=click.Choice(["nginx", "traefik"]),
+    type=click.Choice(["traefik"]),
     default=None,
-    help="Stage/prod reverse proxy. Asked if omitted.",
+    help="Stage/prod reverse proxy (Traefik for new projects).",
+)
+@click.option(
+    "--ide",
+    type=click.Choice(["vscode", "pycharm"]),
+    default=None,
+    help="Development IDE: VS Code or PyCharm Community. Asked in interactive mode; profiles default to vscode.",
 )
 @click.pass_context
-def init(ctx, profile, db_mode, proxy):
+def init(ctx, profile, db_mode, proxy, ide):
     """Initialize environment configuration, interactively or from a profile."""
     if profile:
         try:
             get_golden_path(profile)
         except ValueError as exc:
             raise click.BadParameter(str(exc), param_hint="--profile") from None
-    init_project(profile=profile, db_mode=db_mode, proxy=proxy)
+    init_project(profile=profile, db_mode=db_mode, proxy=proxy, ide=ide)
 
 
 @main.group(invoke_without_command=True)
@@ -385,7 +391,7 @@ def info():
         table.add_row("🌐 Odoo Port", project_info.odoo_port)
 
     if project_info.vsc_port:
-        table.add_row("🐛 VSCode Port", project_info.vsc_port)
+        table.add_row("🐛 Python Debug Port", project_info.vsc_port)
 
     if project_info.db_port:
         table.add_row("🗄️  PostgreSQL Port", project_info.db_port)

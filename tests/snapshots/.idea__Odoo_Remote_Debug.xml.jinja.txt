@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Odoo Remote Debug" type="PythonRemoteDebugConfigType" factoryName="Python Remote Debug">
+    <option name="PORT" value="8888" />
+    <option name="LOCAL_HOST" value="localhost" />
+    <PathMapping local-root="$PROJECT_DIR$" remote-root="/usr/lib/python3/dist-packages/odoo" />
+    <method v="2" />
+  </configuration>
+</component>

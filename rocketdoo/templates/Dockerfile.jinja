@@ -47,7 +47,7 @@ RUN . /etc/os-release && \
     apt clean && \
     rm -rf /var/lib/apt/lists/* && \
     rm -f /usr/lib/python*/EXTERNALLY-MANAGED && \
-    python3 -m pip install debugpy gitman
+    python3 -m pip install debugpy gitman{% if ide|default('vscode') == 'pycharm' %} pydevd-pycharm{% endif %}
 
 #RUN mkdir -p /root/.ssh
 #COPY ./.ssh/rsa /root/.ssh/id_rsa

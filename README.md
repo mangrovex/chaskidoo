@@ -24,7 +24,7 @@ producción. Funciona en Linux, macOS y WSL2, y permite:
 - operar Docker Compose con comandos cortos como `chk up`, `chk logs` y `chk down`;
 - gestionar repositorios externos, Mailpit, Traefik y una interfaz web local;
 - desplegar instancias completas con PostgreSQL en Docker, en el VPS o en un servicio externo;
-- publicar con Nginx + Certbot o Traefik + Let's Encrypt.
+- publicar con Traefik + Let's Encrypt; las configuraciones nginx anteriores se leen para facilitar su migración.
 
 Chaskidoo es el fork de Manexware de [Rocketdoo](https://pypi.org/project/rocketdoo/) 3.22.0, desarrollado originalmente
 por Horacio Montaño / HDMSoft bajo licencia **LGPL-3.0**. El README original se conserva en
@@ -40,7 +40,7 @@ Docker en ejecución y Docker Compose.
 pipx install 'chaskidoo==0.1.6'
 chk --version
 mkdir mi-odoo && cd mi-odoo
-chk init --profile odoo19-ce --db-mode vps --proxy nginx
+chk init --profile odoo19-ce --ide vscode --db-mode vps --proxy traefik
 chk up -d
 chk status
 chk logs -f odoo-mi-odoo
@@ -59,7 +59,7 @@ En otro directorio vacío, con los puertos libres (o tras detener el proyecto an
 ```bash
 mkdir mi-odoo-ee && cd mi-odoo-ee
 chk profiles show odoo19-ee
-chk init --profile odoo19-ee --db-mode vps --proxy nginx
+chk init --profile odoo19-ee --ide pycharm --db-mode vps --proxy traefik
 git clone --branch 19.0 git@github.com:odoo/enterprise.git enterprise
 chk gitman init
 chk build --rebuild
@@ -73,27 +73,27 @@ Consulta [Primeros pasos](docs/primeros-pasos.md) y [Addons con Gitman](docs/des
 
 ### Opciones de despliegue
 
-Cambia el **despliegue de instancias Docker** (stage y prod) para elegir **dónde corre PostgreSQL** y **qué proxy inverso** se usa:
+Cambia el **despliegue de instancias Docker** (stage y prod) para elegir **dónde corre PostgreSQL**. Los entornos
+nuevos usan Traefik como único proxy inverso:
 
 | Opción | Valores | Qué hace |
 |---|---|---|
 | `db_mode` | `container` | Contenedor `postgres` dentro del compose (comportamiento original) |
 | | `vps` | PostgreSQL **instalado en el VPS**, fuera de Docker. rkd lo instala, crea el rol y abre el acceso a los contenedores |
 | | `external` | Otro servidor o servicio gestionado (RDS, Cloud SQL, servidor de BD). rkd no lo administra |
-| `proxy` | `nginx` | Nginx en el host + certbot. Odoo publicado en `127.0.0.1` (8069/8072 prod, 8169/8172 stage) |
-| | `traefik` | Contenedor Traefik con labels y Let's Encrypt (comportamiento original) |
+| `proxy` | `traefik` | Contenedor Traefik con labels y Let's Encrypt |
 
 El entorno local de desarrollo (`chk up -d`) **no cambia**: siempre tiene su contenedor de PostgreSQL.
 
 ## Dónde se pregunta
 
 1. **`chk init`** — en modo interactivo pregunta:
+   - *¿VS Code o PyCharm Community?*
    - *¿PostgreSQL en Docker o en el VPS?* (Docker / VPS / externo)
-   - *¿Traefik o Nginx como proxy inverso?*
 
-   Guarda las respuestas en `.rkd/instance_defaults.yaml`. Sin preguntas: `chk init --profile odoo19-ee --db-mode vps --proxy nginx`.
-2. **`chk instance init`** — propone esas respuestas por defecto. El proxy se elige una vez para todos los entornos
-   (stage y prod suelen compartir VPS y los dos proxies no pueden usar 80/443 a la vez). PostgreSQL se elige por entorno.
+   Guarda el default de despliegue en `.rkd/instance_defaults.yaml`. Sin preguntas:
+   `chk init --profile odoo19-ee --ide pycharm --db-mode vps --proxy traefik`.
+2. **`chk instance init`** — propone esas respuestas por defecto. PostgreSQL se elige independientemente por entorno.
    Lo que vale al desplegar es `.rkd/instance.yaml`.
 
 ## Instalación
@@ -160,18 +160,16 @@ environments:
     odoo_version: "19.0"
     domain: stage.cliente.com
     letsencrypt_email: soporte@manexware.com   # traefik_email también se acepta
-    proxy: nginx
+    proxy: traefik
     db_mode: vps            # PostgreSQL en el mismo VPS
     db_version: "16"        # versión a instalar en el VPS
-    host_http_port: 8169
-    host_gevent_port: 8172
   prod:
     type: docker
     vps: {host: 203.0.113.20, user: ubuntu, auth_method: ssh_key, ssh_key: ~/.ssh/id_ed25519}
     odoo_version: "19.0"
     domain: erp.cliente.com
     letsencrypt_email: soporte@manexware.com
-    proxy: nginx
+    proxy: traefik
     db_mode: external
     db_host: pg.cliente.com
     db_port: 5432
@@ -214,16 +212,14 @@ chk instance status
 
 El ensayo consulta el VPS por SSH y renderiza archivos temporales sin transferir ni desplegar; si falla una
 comprobación bloqueante, termina con código distinto de cero. Después del despliegue ejecuta solo el comando del
-proxy elegido: `chk instance nginx --env stage` o `chk instance traefik --env stage`.
-
-`rkd instance nginx` crea `/etc/nginx/sites-available/rkd-<proyecto>_<env>.conf`, valida con `nginx -t`, recarga y ejecuta
-`certbot --nginx --redirect`. Si el DNS todavía no apunta al VPS queda en HTTP; repetir cuando esté listo. Opciones:
-`--force`, `--no-certbot`, `--email`. Si los puertos 80/443 están ocupados (p. ej. un Traefik anterior) no toca nada.
+proxy: `chk instance traefik --env stage`. Un entorno heredado con `proxy: nginx` puede inspeccionarse, pero los
+comandos mutantes se bloquean antes de SSH. Consulta la [migración manual](docs/despliegue/nginx-to-traefik.md);
+Chaskidoo no elimina archivos nginx remotos.
 
 ## Cómo funciona por dentro
 
-- `templates/instance/docker-compose.jinja`: ramas por `proxy` (ports en 127.0.0.1 o expose + labels + red `traefik-public`)
-  y por `db_mode` (servicio `db` o `extra_hosts: host.docker.internal` + secreto `pgpass`).
+- `templates/instance/docker-compose.jinja`: Traefik con labels y red `traefik-public`, más ramas por `db_mode`
+  (servicio `db` o `extra_hosts: host.docker.internal` + secreto `pgpass`).
 - Con PostgreSQL fuera del compose, `psql`/`createdb`/`pg_restore`/`pg_isready` corren en contenedores efímeros de la imagen
   de Odoo (`docker compose run --rm --no-deps -l traefik.enable=false --user root --entrypoint <tool> web`).
 - `odoo.conf`: `db_host`, `db_port`, `db_sslmode` y `dbfilter = ^<db_name>$`.
@@ -231,13 +227,13 @@ proxy elegido: `chk instance nginx --env stage` o `chk instance traefik --env st
 
 Archivos nuevos: `core/host_platform.py`, `core/instance/{defaults,external_db,vps_postgres,proxy_traefik}.py`,
 `.github/workflows/tests.yml`. Modificados: `cli.py`,
-`init_project.py`, `instance_cli.py`, `core/models/instance.py`, `core/instance/{config_manager,deployer_docker,db_seed,preflight,proxy}.py`,
+`init_project.py`, `instance_cli.py`, `core/models/instance.py`, `core/instance/{config_manager,deployer_docker,db_seed,preflight}.py`,
 `gui/api/instances.py`, `templates/instance/{docker-compose,odoo.conf}.jinja`.
 
 ## Pruebas y verificación
 
-El repositorio contiene `tests/test_manex_fork.py`: matriz de seis combinaciones `db_mode` × `proxy`, sintaxis de
-scripts, configuraciones Nginx, inicialización por perfil y soporte macOS simulado. El workflow
+El repositorio contiene `tests/test_manex_fork.py`: los tres modos `db_mode` con Traefik, sintaxis de scripts,
+compatibilidad nginx de lectura, inicialización por perfil y soporte macOS simulado. El workflow
 `.github/workflows/tests.yml` configura pruebas en Ubuntu y macOS con Python 3.10 y 3.12, más una prueba de humo del CLI.
 Estas pruebas no sustituyen un ensayo con Docker y el VPS de destino.
 Consulta [Desarrollo y licencia](docs/desarrollo.md) para ejecutarlas desde un clon.

@@ -67,7 +67,8 @@ nav:
       - Stage y producción: despliegue/index.md
       - PostgreSQL: despliegue/postgresql.md
       - Addons con Gitman: despliegue/addons-gitman.md
-      - Proxy (Nginx o Traefik): despliegue/proxy.md
+      - Proxy con Traefik: despliegue/proxy.md
+      - Migrar nginx heredado: despliegue/nginx-to-traefik.md
       - Configuración (instance.yaml): despliegue/configuracion.md
   - Referencia:
       - Comandos: comandos.md

@@ -771,7 +771,7 @@ class TestThePublicUrlProbe:
     def test_a_failure_points_at_the_command(self):
         check = preflight.public_url_check("erp.example.com", "http=000:7\nhttps=000:7\n", env="stage")
 
-        assert "rkd instance nginx --env stage" in check["hint"]
+        assert "rkd instance traefik --env stage" in check["hint"]
 
 
 class TestSeeding:

@@ -13,10 +13,12 @@ import yaml
 DEFAULTS_FILE = ".rkd/instance_defaults.yaml"
 
 DB_MODES = ("container", "vps", "external")
-PROXIES = ("nginx", "traefik")
+PROXIES = ("traefik",)
+LEGACY_PROXIES = ("nginx",)
+READABLE_PROXIES = PROXIES + LEGACY_PROXIES
 
 # What a project created before this file existed gets proposed.
-FALLBACK = {"db_mode": "vps", "proxy": "nginx"}
+FALLBACK = {"db_mode": "container", "proxy": "traefik"}
 
 DB_MODE_LABELS = {
     "container": "En Docker   — contenedor postgres dentro del compose de cada entorno",
@@ -24,7 +26,6 @@ DB_MODE_LABELS = {
     "external": "Externo     — otro servidor o servicio gestionado (RDS, Cloud SQL, servidor de BD propio)",
 }
 PROXY_LABELS = {
-    "nginx": "Nginx    — en el host, con certbot (Let's Encrypt)",
     "traefik": "Traefik  — en contenedor, con labels y Let's Encrypt integrado (comportamiento original)",
 }
 
@@ -41,7 +42,7 @@ def load(project_path: Path) -> dict:
     result = dict(FALLBACK)
     if data.get("db_mode") in DB_MODES:
         result["db_mode"] = data["db_mode"]
-    if data.get("proxy") in PROXIES:
+    if data.get("proxy") in READABLE_PROXIES:
         result["proxy"] = data["proxy"]
     return result
 

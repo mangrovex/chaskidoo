@@ -12,7 +12,8 @@ GITIGNORE_TEMPLATE = ".gitignore.jinja"
 # profiles/ describes the golden paths Rocketdoo itself offers; ci/ is rendered
 # by `rkd ci init`, not copied verbatim. Copying either into every generated
 # project would just ship dead files.
-INTERNAL_TEMPLATE_DIRS = {"profiles", "ci"}
+INTERNAL_TEMPLATE_DIRS = {"profiles", "ci", ".vscode", ".idea"}
+INTERNAL_TEMPLATE_FILES = {"docker-compose.pycharm.yaml.jinja"}
 
 
 def scaffold_project(template="basic", force=False, verbose=False):
@@ -43,6 +44,9 @@ def scaffold_project(template="basic", force=False, verbose=False):
 
             if item.name == GITIGNORE_TEMPLATE:
                 # Handled after the loop so credentials are covered from the start
+                continue
+
+            if item.name in INTERNAL_TEMPLATE_FILES:
                 continue
 
             if item.is_dir() and item.name in INTERNAL_TEMPLATE_DIRS:
