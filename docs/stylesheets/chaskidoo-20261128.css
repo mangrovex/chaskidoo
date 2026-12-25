@@ -1,5 +1,8 @@
+@import url("https://mangrovex.github.io/mangrovex-typeface/mangrovex.css");
 /* Chaskidoo: índigo andino, marino, piedra, terracota, ocre */
 :root {
+  --md-text-font: Mangrovex;
+  --md-code-font: ui-monospace, monospace;
   --chk-indigo: #1D2E52;
   --chk-navy: #14213D;
   --chk-stone: #F4E9D8;

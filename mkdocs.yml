@@ -12,9 +12,7 @@ theme:
   language: es
   logo: assets/chaskidoo-icon.svg
   favicon: assets/chaskidoo-favicon.svg
-  font:
-    text: Montserrat Alternates
-    code: Montserrat Alternates
+  font: false
   palette:
     - scheme: default
       primary: custom
