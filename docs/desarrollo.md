@@ -81,4 +81,4 @@ Chaskidoo es software libre bajo la **GNU Lesser General Public License v3.0** (
 GNU GPL v3 (`COPYING`).
 
 - Rocketdoo: © 2024-2026 Horacio Montaño, HDMSoft.
-- Modificaciones de Chaskidoo: Manuel Vega · Manexware S.A. El historial de git documenta cada cambio.
+- Modificaciones de Chaskidoo: Manuel Vega · [Manexware](https://www.manexware.com/) S.A. El historial de git documenta cada cambio.
