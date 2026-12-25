@@ -61,5 +61,5 @@ y addons propios. También cubre respaldos, restauración, actualización segura
 ## Origen
 
 Chaskidoo es un fork de [Rocketdoo](https://pypi.org/project/rocketdoo/) (Horacio Montaño / HDMSoft), mantenido por
-Manuel Vega en Manexware S.A. Se distribuye bajo la misma licencia, **LGPL-3.0**.
+Manuel Vega en [Manexware](https://www.manexware.com/) S.A. Se distribuye bajo la misma licencia, **LGPL-3.0**.
 Los comandos `rkd` y `rocketdoo` siguen funcionando como alias de `chk`.

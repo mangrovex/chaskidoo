@@ -11,7 +11,7 @@ Con Chaskidoo (`chk`) usted levanta Odoo 19 Enterprise en un servidor propio con
 ## Avisos
 
 - **Versión revisada.** Chaskidoo 0.1.7, publicada en PyPI y documentada al 23 de diciembre de 2026.
-- **Origen.** Chaskidoo es el fork de Manexware de Rocketdoo 3.22.0, de Horacio Montaño (HDMSoft), con licencia LGPL-3.0.
+- **Origen.** Chaskidoo es el fork de [Manexware](https://www.manexware.com/) de Rocketdoo 3.22.0, de Horacio Montaño (HDMSoft), con licencia LGPL-3.0.
 - **Qué se ejecutó.** Se creó un proyecto con el perfil `odoo19-ee`, PostgreSQL en el servidor y Traefik, y se generaron sus archivos de producción. También se probó con contenedores mínimos el efecto de un redespliegue. Los guiones del apéndice A se probaron con Docker y PostgreSQL simulados.
 - **Qué no se ejecutó.** El despliegue completo contra un servidor real con Odoo Enterprise. Haga el primer recorrido en un servidor de prueba.
 - **Independencia.** Este documento no es una publicación de Odoo S.A.
